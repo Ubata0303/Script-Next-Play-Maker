@@ -53,40 +53,45 @@
 
     /* Global Top Navigation Bar */
     .global-nav {
-      height: 60px;
+      height: 56px;
       border-bottom: 1px solid var(--card-border);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 28px;
+      padding: 0 16px;
       background: #FFFFFF;
-      font-size: 14px;
+      font-size: 13px;
+      gap: 10px;
     }
     .nav-left {
       display: flex;
       align-items: center;
-      gap: 20px;
+      gap: 12px;
+      min-width: 0;
     }
     .nav-brand {
-      font-size: 17px;
+      font-size: 15px;
       font-weight: 800;
       color: #111827;
       letter-spacing: -0.02em;
       cursor: pointer;
+      white-space: nowrap;
     }
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 4px;
+      flex-wrap: nowrap;
     }
     .nav-item {
       color: var(--text-muted);
       text-decoration: none;
       font-weight: 600;
-      font-size: 14px;
-      padding: 6px 13px;
+      font-size: 12.5px;
+      padding: 5px 10px;
       border-radius: 9999px;
       cursor: pointer;
+      white-space: nowrap;
       transition: all 0.15s ease;
     }
     .nav-item:hover {
@@ -1982,7 +1987,7 @@
       <a class="nav-item" id="tabReport">2. ライブレポート</a>
       <a class="nav-item" id="tabWalkthrough">3. Walkthrough用スクリプト</a>
       <a class="nav-item" id="tabScript">4. 練習用スクリプト</a>
-      <a class="nav-item" id="tabDrawApp" title="お絵描きアプリ（プレー作図）を開く">5. プレー作図 ↗</a>
+      <a class="nav-item" id="tabDrawApp" title="お絵描きアプリ（プレー作図）へ移動">5. プレー作図</a>
     </div>
   </div>
   <div class="nav-right">
@@ -2581,7 +2586,7 @@ if (tabDrawAppEl) {
   tabDrawAppEl.onclick = () => {
     const wsParam = (typeof CLOUD_STATE !== "undefined" && CLOUD_STATE.wsId)
       ? `?ws=${encodeURIComponent(CLOUD_STATE.wsId)}` : "";
-    window.open(`draw.html${wsParam}`, "_blank");
+    window.location.href = `draw.html${wsParam}`;
   };
 }
 

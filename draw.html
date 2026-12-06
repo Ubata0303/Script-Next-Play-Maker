@@ -1799,7 +1799,7 @@
 
     <!-- Game Selector Button -->
     <button class="btn primary" id="btnGameSelect" title="対戦校・試合一覧を開く（Scout Workflowとリアルタイム連動）">📁 試合選択 ▾</button>
-    <a class="btn" id="btnBackToScript" href="index.html" style="text-decoration:none;display:none;" title="Scout Workflow（Excel取込・スクリプト作成）へ戻る">📊 Scriptへ</a>
+    <a class="btn" id="btnBackToScript" href="index.html" style="text-decoration:none;display:inline-flex;" title="Scout Workflow（Excel取込・スクリプト作成）へ戻る">← Scout Workflow</a>
 
     <div class="sep" style="height:18px;"></div>
 
@@ -8935,7 +8935,7 @@
   function updateScriptBackLink() {
     const a = document.getElementById('btnBackToScript');
     if (!a) return;
-    const isDrawPage = /draw\.html/i.test(window.location.pathname) || !!parseUrlLinkParams().ws;
+    const isDrawPage = /draw\.html/i.test(window.location.pathname) || !!parseUrlLinkParams().ws || !/Next Play Maker/i.test(decodeURIComponent(window.location.pathname));
     a.style.display = isDrawPage ? 'inline-flex' : 'none';
     a.href = activeWsId ? `index.html?ws=${encodeURIComponent(activeWsId)}` : 'index.html';
   }
