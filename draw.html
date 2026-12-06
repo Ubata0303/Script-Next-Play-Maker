@@ -1191,6 +1191,90 @@
     outline: none;
     user-select: text;
   }
+  .inline-edit-box.wysiwyg {
+    background: rgba(255, 255, 255, 0.78);
+    border: 1.5px dashed #3b82f6;
+    border-radius: 3px;
+    padding: 2px 4px;
+    box-shadow: 0 2px 10px rgba(37, 99, 235, 0.16);
+    font-family: Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+    line-height: 1.18;
+    min-width: 28px;
+    white-space: pre;
+    overflow: hidden;
+  }
+  .inline-edit-box.wysiwyg.dark-bg {
+    background: rgba(15, 23, 42, 0.8);
+  }
+  .inline-text-toolbar {
+    position: fixed;
+    z-index: 95;
+    display: none;
+    align-items: center;
+    gap: 5px;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 5px 8px;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
+    user-select: none;
+  }
+  .inline-tb-swatch {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(15, 23, 42, 0.25);
+    cursor: pointer;
+    padding: 0;
+    transition: transform 0.1s;
+  }
+  .inline-tb-swatch:hover { transform: scale(1.15); }
+  .inline-tb-swatch.active {
+    outline: 2px solid #3b82f6;
+    outline-offset: 1px;
+  }
+  .inline-tb-sep {
+    width: 1px;
+    height: 18px;
+    background: #e2e8f0;
+    margin: 0 2px;
+  }
+  .inline-tb-btn {
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #1e293b;
+    border-radius: 6px;
+    padding: 2px 7px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    line-height: 1.4;
+  }
+  .inline-tb-btn:hover { background: #e2e8f0; }
+  .inline-tb-btn.active {
+    background: #2563eb;
+    color: #ffffff;
+    border-color: #2563eb;
+  }
+  .inline-tb-btn.commit {
+    background: #10b981;
+    color: #ffffff;
+    border-color: #059669;
+  }
+  .inline-tb-btn.commit:hover { background: #059669; }
+  .inline-tb-btn.del {
+    color: #dc2626;
+    border-color: #fecaca;
+    background: #fef2f2;
+  }
+  .inline-tb-btn.del:hover { background: #fee2e2; }
+  .inline-tb-size-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: #475569;
+    min-width: 24px;
+    text-align: center;
+  }
 
   /* ===== PRINT AREA (hidden on screen, shown in @media print) ===== */
   #printArea {
@@ -2239,6 +2323,22 @@
 
 <!-- INLINE TEXT EDITOR -->
 <textarea class="inline-edit-box" id="inlineEditBox" rows="1" style="resize:none;overflow:hidden;line-height:1.35;"></textarea>
+<div class="inline-text-toolbar" id="inlineTextToolbar">
+  <button type="button" class="inline-tb-swatch" data-itb-color="#111827" style="background:#111827;" title="黒"></button>
+  <button type="button" class="inline-tb-swatch" data-itb-color="#dc2626" style="background:#dc2626;" title="赤"></button>
+  <button type="button" class="inline-tb-swatch" data-itb-color="#2563eb" style="background:#2563eb;" title="青"></button>
+  <button type="button" class="inline-tb-swatch" data-itb-color="#16a34a" style="background:#16a34a;" title="緑"></button>
+  <button type="button" class="inline-tb-swatch" data-itb-color="#ea580c" style="background:#ea580c;" title="オレンジ"></button>
+  <button type="button" class="inline-tb-swatch" data-itb-color="#ffffff" style="background:#ffffff;" title="白"></button>
+  <span class="inline-tb-sep"></span>
+  <button type="button" class="inline-tb-btn" id="itbSizeDown" title="文字を小さく">A-</button>
+  <span class="inline-tb-size-label" id="itbSizeVal">19</span>
+  <button type="button" class="inline-tb-btn" id="itbSizeUp" title="文字を大きく">A+</button>
+  <button type="button" class="inline-tb-btn" id="itbBold" title="太字切替">B</button>
+  <span class="inline-tb-sep"></span>
+  <button type="button" class="inline-tb-btn del" id="itbDelete" title="この文字を削除">🗑</button>
+  <button type="button" class="inline-tb-btn commit" id="itbCommit" title="確定 (Enter / 改行はShift+Enter)">✓</button>
+</div>
 
 <!-- ===== MODAL: A4 PRINT / PDF ===== -->
 <div class="modal-backdrop" id="printModal">
@@ -5354,69 +5454,219 @@
   }
 
   /* ========================================================================
-     INLINE TEXT EDITOR (Double-click player / text / zone)
+     INLINE TEXT EDITOR (WYSIWYG on-canvas + floating toolbar)
   ======================================================================== */
   let inlineTarget = null;
+  let inlineAnchor = null; // { mode: 'wysiwyg'|'popup', x, y, scale, align, isTurf, hiddenSvgEl }
   const inlineBox = document.getElementById('inlineEditBox');
+  const inlineToolbar = document.getElementById('inlineTextToolbar');
+  let inlineMeasureEl = null;
+
+  function svgToClientPos(svgX, svgY) {
+    const ctm = fieldSvg.getScreenCTM();
+    if (ctm) {
+      const pt = fieldSvg.createSVGPoint();
+      pt.x = svgX;
+      pt.y = svgY;
+      const res = pt.matrixTransform(ctm);
+      return { x: res.x, y: res.y, scale: ctm.a || 1 };
+    }
+    const rect = fieldSvg.getBoundingClientRect();
+    const scale = rect.width / VIEW_W;
+    return {
+      x: rect.left + svgX * scale,
+      y: rect.top + svgY * scale,
+      scale: scale || 1
+    };
+  }
+
+  function measureWysiwygBox(text, fontPx, fontWeight, fontFamily) {
+    if (!inlineMeasureEl) {
+      inlineMeasureEl = document.createElement('div');
+      inlineMeasureEl.style.cssText = 'position:fixed;left:-99999px;top:-99999px;visibility:hidden;white-space:pre;line-height:1.18;padding:0;margin:0;';
+      document.body.appendChild(inlineMeasureEl);
+    }
+    inlineMeasureEl.style.fontSize = fontPx + 'px';
+    inlineMeasureEl.style.fontWeight = String(fontWeight);
+    inlineMeasureEl.style.fontFamily = fontFamily;
+    const lines = String(text || '').split('\n');
+    inlineMeasureEl.textContent = lines.map(l => l || ' ').join('\n');
+    const r = inlineMeasureEl.getBoundingClientRect();
+    return { w: Math.max(28, Math.ceil(r.width) + 14), h: Math.max(Math.ceil(fontPx * 1.25), Math.ceil(r.height) + 6) };
+  }
+
+  function syncInlineToolbarState() {
+    if (!inlineTarget || inlineTarget.type !== 'text') {
+      inlineToolbar.style.display = 'none';
+      return;
+    }
+    const curCol = (inlineTarget.color || '#111827').toLowerCase();
+    inlineToolbar.querySelectorAll('.inline-tb-swatch').forEach(btn => {
+      btn.classList.toggle('active', (btn.dataset.itbColor || '').toLowerCase() === curCol);
+    });
+    const sz = Math.round(inlineTarget.size || 19);
+    const sizeLbl = document.getElementById('itbSizeVal');
+    if (sizeLbl) sizeLbl.textContent = sz;
+    const boldBtn = document.getElementById('itbBold');
+    if (boldBtn) boldBtn.classList.toggle('active', inlineTarget.bold !== false);
+  }
+
+  function positionInlineWysiwyg() {
+    if (!inlineTarget || !inlineAnchor || inlineAnchor.mode !== 'wysiwyg') return;
+    const isTitle = inlineTarget.type === 'cardTitle';
+    const svgSz = isTitle ? 21.5 : (inlineTarget.size || 19);
+    const fontPx = Math.max(10, svgSz * inlineAnchor.scale);
+    const fontWeight = isTitle ? 800 : (inlineTarget.bold === false ? 600 : 800);
+    const fontFamily = 'Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
+    const { w, h } = measureWysiwygBox(inlineBox.value, fontPx, fontWeight, fontFamily);
+
+    inlineBox.style.fontSize = fontPx.toFixed(1) + 'px';
+    inlineBox.style.fontWeight = String(fontWeight);
+    inlineBox.style.lineHeight = '1.18';
+    inlineBox.style.width = w + 'px';
+    inlineBox.style.height = h + 'px';
+
+    let left = inlineAnchor.align === 'start'
+      ? inlineAnchor.x - 4
+      : inlineAnchor.x - w / 2;
+    let top = isTitle
+      ? inlineAnchor.y - fontPx * 0.92 - 2
+      : (inlineAnchor.align === 'start' ? inlineAnchor.y - 2 : inlineAnchor.y - h / 2);
+
+    left = clamp(left, 6, Math.max(6, window.innerWidth - w - 6));
+    top = clamp(top, 6, Math.max(6, window.innerHeight - h - 6));
+    inlineBox.style.left = left.toFixed(1) + 'px';
+    inlineBox.style.top = top.toFixed(1) + 'px';
+
+    if (inlineTarget.type === 'text') {
+      inlineToolbar.style.display = 'flex';
+      const tbRect = inlineToolbar.getBoundingClientRect();
+      const tbW = tbRect.width || 320;
+      const tbH = tbRect.height || 34;
+      const tbLeft = clamp(left, 8, Math.max(8, window.innerWidth - tbW - 8));
+      const tbTop = (top - tbH - 8 >= 8) ? (top - tbH - 8) : Math.min(window.innerHeight - tbH - 8, top + h + 8);
+      inlineToolbar.style.left = tbLeft.toFixed(1) + 'px';
+      inlineToolbar.style.top = tbTop.toFixed(1) + 'px';
+    } else {
+      inlineToolbar.style.display = 'none';
+    }
+  }
+
+  function restoreHiddenSvgTarget() {
+    if (inlineAnchor && inlineAnchor.hiddenSvgEl) {
+      inlineAnchor.hiddenSvgEl.style.visibility = '';
+      inlineAnchor.hiddenSvgEl = null;
+    }
+  }
 
   function openInlineEditor(el, clientX, clientY) {
+    if (inlineTarget) closeInlineEditor(true);
     inlineTarget = el;
     const rawVal = (el.type === 'text' || el.type === 'cardTitle') ? (el.text || '') : (el.label || '');
     inlineBox.value = rawVal;
     const isTitle = el.type === 'cardTitle';
     const isText = el.type === 'text';
-    const lineCount = Math.max(1, rawVal.split('\n').length);
-    inlineBox.rows = isText ? Math.min(6, Math.max(1, lineCount)) : 1;
-    inlineBox.style.minWidth = isTitle ? '460px' : (isText ? '180px' : '90px');
-    inlineBox.style.height = 'auto';
-    inlineBox.style.textAlign = (isTitle || (isText && el.align === 'start')) ? 'left' : 'center';
-    inlineBox.style.left = clamp(clientX - (isTitle ? 180 : 80), 10, window.innerWidth - (isTitle ? 480 : 220)) + 'px';
-    inlineBox.style.top = clamp(clientY - 22, 10, window.innerHeight - 120) + 'px';
-    inlineBox.style.display = 'block';
-    inlineBox.style.height = Math.max(32, inlineBox.scrollHeight + 4) + 'px';
+
+    if (isText || isTitle) {
+      const card = getCard();
+      const isTurf = card && card.theme === 'turf';
+      const svgX = isTitle ? FIELD_LEFT : el.x;
+      const svgY = isTitle ? 55 : el.y;
+      const pos = svgToClientPos(svgX, svgY);
+      const align = (isTitle || el.align === 'start') ? 'start' : 'middle';
+
+      let hiddenSvgEl = null;
+      if (isTitle) {
+        hiddenSvgEl = fieldSvg.querySelector('[data-title-edit="1"]');
+      } else if (el.id) {
+        hiddenSvgEl = fieldSvg.querySelector(`[data-id="${CSS.escape(el.id)}"]`);
+      }
+      if (hiddenSvgEl) hiddenSvgEl.style.visibility = 'hidden';
+
+      let textColor = isTitle ? '#000000' : (el.color || '#111827');
+      if (isTurf && (textColor === '#111827' || textColor === '#1e293b')) textColor = '#ffffff';
+
+      inlineAnchor = { mode: 'wysiwyg', x: pos.x, y: pos.y, scale: pos.scale, align, isTurf, hiddenSvgEl };
+      inlineBox.classList.add('wysiwyg');
+      inlineBox.classList.toggle('dark-bg', !!isTurf && textColor.toLowerCase() === '#ffffff');
+      inlineBox.style.minWidth = '28px';
+      inlineBox.style.color = textColor;
+      inlineBox.style.textAlign = align === 'start' ? 'left' : 'center';
+      inlineBox.style.display = 'block';
+      positionInlineWysiwyg();
+      syncInlineToolbarState();
+    } else {
+      inlineAnchor = { mode: 'popup' };
+      inlineBox.classList.remove('wysiwyg', 'dark-bg');
+      inlineToolbar.style.display = 'none';
+      inlineBox.rows = 1;
+      inlineBox.style.minWidth = '90px';
+      inlineBox.style.width = '';
+      inlineBox.style.height = 'auto';
+      inlineBox.style.fontSize = '16px';
+      inlineBox.style.fontWeight = '800';
+      inlineBox.style.lineHeight = '1.35';
+      inlineBox.style.color = '#0f172a';
+      inlineBox.style.textAlign = 'center';
+      const pos = svgToClientPos(el.x, el.y);
+      inlineBox.style.left = clamp((pos.x || clientX) - 55, 10, window.innerWidth - 130) + 'px';
+      inlineBox.style.top = clamp((pos.y || clientY) - 20, 10, window.innerHeight - 60) + 'px';
+      inlineBox.style.display = 'block';
+      inlineBox.style.height = Math.max(32, inlineBox.scrollHeight + 4) + 'px';
+    }
+
     inlineBox.focus();
     inlineBox.select();
   }
 
   function closeInlineEditor(commit) {
     if (!inlineTarget) return;
+    const target = inlineTarget;
+    inlineTarget = null;
+    restoreHiddenSvgTarget();
+    inlineAnchor = null;
+    inlineBox.style.display = 'none';
+    inlineBox.classList.remove('wysiwyg', 'dark-bg');
+    inlineToolbar.style.display = 'none';
+
     if (commit) {
       pushUndo();
-      const val = inlineTarget.type === 'text'
+      const val = target.type === 'text'
         ? inlineBox.value.replace(/\r\n/g, '\n').replace(/^\n+|\n+$/g, '')
         : inlineBox.value.replace(/\r?\n/g, ' ').trim();
-      if (inlineTarget.type === 'cardTitle') {
+      if (target.type === 'cardTitle') {
         const card = getCard();
         card.titleLine = val;
         const numM = val.match(/#\d+/);
         if (numM) card.playNum = numM[0];
         if (!card.offenseCall && val) card.offenseCall = val;
         renderDeckList();
-      } else if (inlineTarget.type === 'text') {
+      } else if (target.type === 'text') {
         if (!val.trim()) {
-          getCard().elements = getCard().elements.filter(x => x.id !== inlineTarget.id);
-          selectedIds.delete(inlineTarget.id);
+          getCard().elements = getCard().elements.filter(x => x.id !== target.id);
+          selectedIds.delete(target.id);
         } else {
-          inlineTarget.text = val;
+          target.text = val;
         }
       } else {
-        inlineTarget.label = val;
+        target.label = val;
       }
       saveToStorage();
       renderCanvas();
       syncInspector();
     }
-    inlineTarget = null;
-    inlineBox.style.display = 'none';
   }
 
   inlineBox.addEventListener('input', () => {
-    inlineBox.style.height = 'auto';
-    inlineBox.style.height = Math.max(32, inlineBox.scrollHeight + 4) + 'px';
+    if (inlineAnchor && inlineAnchor.mode === 'wysiwyg') {
+      positionInlineWysiwyg();
+    } else {
+      inlineBox.style.height = 'auto';
+      inlineBox.style.height = Math.max(32, inlineBox.scrollHeight + 4) + 'px';
+    }
   });
   inlineBox.addEventListener('keydown', e => {
     if (e.key === 'Enter') {
-      // Allow Shift+Enter for newline inside field text; Enter alone commits (unless multiline + Shift)
       if (e.shiftKey && inlineTarget && inlineTarget.type === 'text') return;
       e.preventDefault();
       closeInlineEditor(true);
@@ -5426,6 +5676,57 @@
     }
   });
   inlineBox.addEventListener('blur', () => closeInlineEditor(true));
+
+  // Keep focus inside inlineBox when clicking floating toolbar buttons
+  inlineToolbar.addEventListener('mousedown', e => e.preventDefault());
+  inlineToolbar.querySelectorAll('.inline-tb-swatch').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (!inlineTarget || inlineTarget.type !== 'text') return;
+      pushUndo();
+      const col = btn.dataset.itbColor;
+      inlineTarget.color = col;
+      inlineBox.style.color = col;
+      inlineBox.classList.toggle('dark-bg', col.toLowerCase() === '#ffffff');
+      syncInlineToolbarState();
+      saveToStorage();
+    });
+  });
+  document.getElementById('itbSizeDown')?.addEventListener('click', () => {
+    if (!inlineTarget || inlineTarget.type !== 'text') return;
+    pushUndo();
+    inlineTarget.size = clamp(Math.round((inlineTarget.size || 19) - 2), 10, 48);
+    positionInlineWysiwyg();
+    syncInlineToolbarState();
+    saveToStorage();
+  });
+  document.getElementById('itbSizeUp')?.addEventListener('click', () => {
+    if (!inlineTarget || inlineTarget.type !== 'text') return;
+    pushUndo();
+    inlineTarget.size = clamp(Math.round((inlineTarget.size || 19) + 2), 10, 48);
+    positionInlineWysiwyg();
+    syncInlineToolbarState();
+    saveToStorage();
+  });
+  document.getElementById('itbBold')?.addEventListener('click', () => {
+    if (!inlineTarget || inlineTarget.type !== 'text') return;
+    pushUndo();
+    inlineTarget.bold = inlineTarget.bold === false ? true : false;
+    positionInlineWysiwyg();
+    syncInlineToolbarState();
+    saveToStorage();
+  });
+  document.getElementById('itbDelete')?.addEventListener('click', () => {
+    if (!inlineTarget || inlineTarget.type !== 'text') return;
+    const id = inlineTarget.id;
+    pushUndo();
+    getCard().elements = getCard().elements.filter(x => x.id !== id);
+    selectedIds.delete(id);
+    closeInlineEditor(false);
+    saveToStorage();
+    renderCanvas();
+    syncInspector();
+  });
+  document.getElementById('itbCommit')?.addEventListener('click', () => closeInlineEditor(true));
 
   /* ========================================================================
      TOOLS, QUICK ROUTES & FIELD TRANSFORMS
