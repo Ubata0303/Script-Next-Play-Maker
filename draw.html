@@ -4224,8 +4224,9 @@
       const isStart = el.align === 'start';
       const lines = String(el.text || '').split('\n');
       const lineH = sz * 1.18;
-      const maxLen = Math.max(1, ...lines.map(l => l.length));
-      const approxW = Math.max(36, maxLen * sz * 0.65 + 14);
+      const calcUnits = s => [...s].reduce((acc, ch) => acc + (/[\u0000-\u00ff]/.test(ch) ? 0.58 : 1.02), 0);
+      const maxUnits = Math.max(1, ...lines.map(calcUnits));
+      const approxW = Math.max(36, maxUnits * sz + 14);
       const approxH = Math.max(22, lines.length * lineH + 8);
       const hitRx = isStart ? el.x - 6 : el.x - approxW / 2;
       const hitRy = isStart ? el.y - 4 : el.y - approxH / 2;
@@ -4259,14 +4260,13 @@
       }
 
       if (interactive && selectedIds.has(el.id)) {
-        const maxLen = Math.max(1, ...lines.map(l => l.length));
-        const approxW = Math.max(28, maxLen * sz * 0.62 + 10);
-        const approxH = lines.length * lineH + 4;
-        const rx = isStart ? el.x - 4 : el.x - approxW / 2;
-        const ry = isStart ? el.y - 2 : el.y - approxH / 2;
+        const selW = Math.max(28, maxUnits * sz + 10);
+        const selH = lines.length * lineH + 4;
+        const rx = isStart ? el.x - 4 : el.x - selW / 2;
+        const ry = isStart ? el.y - 2 : el.y - selH / 2;
         svgEl('rect', {
-          x: rx, y: ry, width: approxW, height: approxH,
-          fill: 'rgba(100,116,139,0.28)', stroke: '#334155', 'stroke-width': 1.1,
+          x: rx, y: ry, width: selW, height: selH, rx: 3,
+          fill: 'rgba(59,130,246,0.05)', stroke: '#3b82f6', 'stroke-width': 1.6,
           'pointer-events': 'none'
         }, uiLayer);
       }
