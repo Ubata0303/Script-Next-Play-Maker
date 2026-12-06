@@ -517,8 +517,19 @@
     min-height: 24px;
     background: #ffffff;
     border-bottom: 1px solid #eef2f7;
-    cursor: pointer;
+    cursor: grab;
     transition: background 0.08s;
+    user-select: none;
+  }
+  .card-item.dragging {
+    opacity: 0.45;
+    background: #e2e8f0;
+  }
+  .card-item.drop-above {
+    box-shadow: inset 0 2px 0 #2563eb;
+  }
+  .card-item.drop-below {
+    box-shadow: inset 0 -2px 0 #2563eb;
   }
   .card-item:last-child { border-bottom: none; }
   .card-item:hover { background: #f1f5f9; }
@@ -6138,6 +6149,8 @@
         : ([c.playNum || ('#' + (idx + 1)), c.situation, c.offenseCall, c.defenseCall].filter(Boolean).join(' / ') || `#${idx + 1} (未入力)`);
       const warnDot = unrev ? '<span title="未確認（OF/DF未一致）" style="font-size:10px;flex-shrink:0;">⚠️</span>' : '';
       const okBtnHtml = unrev ? '<button class="mini-btn mark-ok" style="color:#047857;background:#d1fae5;" title="確認済みにする">✓</button>' : '';
+      item.draggable = true;
+      item.dataset.cardIdx = String(idx);
       item.innerHTML = `
         <div class="card-meta">
           ${warnDot}
@@ -6145,14 +6158,48 @@
         </div>
         <div class="card-actions">
           ${okBtnHtml}
-          <button class="mini-btn up" title="上へ">▲</button>
-          <button class="mini-btn dn" title="下へ">▼</button>
           <button class="mini-btn del" title="削除">✕</button>
         </div>
       `;
       item.addEventListener('click', e => {
         if (e.target.closest('.card-actions') || e.target.closest('.mark-ok')) return;
         selectCard(idx);
+      });
+      item.addEventListener('dragstart', e => {
+        dragCardFromIdx = idx;
+        item.classList.add('dragging');
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', String(idx));
+        }
+      });
+      item.addEventListener('dragover', e => {
+        if (dragCardFromIdx === null || dragCardFromIdx === idx) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        const rect = item.getBoundingClientRect();
+        const isAbove = (e.clientY - rect.top) < rect.height / 2;
+        item.classList.toggle('drop-above', isAbove);
+        item.classList.toggle('drop-below', !isAbove);
+      });
+      item.addEventListener('dragleave', () => {
+        item.classList.remove('drop-above', 'drop-below');
+      });
+      item.addEventListener('drop', e => {
+        e.preventDefault();
+        const rect = item.getBoundingClientRect();
+        const isAbove = (e.clientY - rect.top) < rect.height / 2;
+        item.classList.remove('drop-above', 'drop-below');
+        if (dragCardFromIdx !== null && dragCardFromIdx !== idx) {
+          reorderCard(dragCardFromIdx, idx, isAbove);
+        }
+        dragCardFromIdx = null;
+      });
+      item.addEventListener('dragend', () => {
+        dragCardFromIdx = null;
+        list.querySelectorAll('.card-item').forEach(el => {
+          el.classList.remove('dragging', 'drop-above', 'drop-below');
+        });
       });
       const okBtn = item.querySelector('.mark-ok');
       if (okBtn) {
@@ -6164,8 +6211,6 @@
           showToast(`${c.playNum || '#' + (idx + 1)} を確認済みにしました`);
         });
       }
-      item.querySelector('.up').addEventListener('click', () => moveCard(idx, -1));
-      item.querySelector('.dn').addEventListener('click', () => moveCard(idx, 1));
       item.querySelector('.del').addEventListener('click', () => deleteCard(idx));
       list.appendChild(item);
     });
@@ -6192,6 +6237,25 @@
     saveToStorage();
     renderAll();
     if (typeof updateCloudPresence === 'function') updateCloudPresence();
+  }
+
+  let dragCardFromIdx = null;
+
+  function reorderCard(fromIdx, targetIdx, insertAbove) {
+    if (fromIdx < 0 || fromIdx >= state.cards.length || targetIdx < 0 || targetIdx >= state.cards.length) return;
+    if (fromIdx === targetIdx) return;
+    const curId = getCard() ? getCard().id : null;
+    const [moved] = state.cards.splice(fromIdx, 1);
+    let dest = insertAbove ? targetIdx : targetIdx + 1;
+    if (fromIdx < dest) dest--;
+    dest = clamp(dest, 0, state.cards.length);
+    state.cards.splice(dest, 0, moved);
+    if (curId) {
+      const nextCur = state.cards.findIndex(c => c.id === curId);
+      if (nextCur >= 0) state.currentCardIdx = nextCur;
+    }
+    saveToStorage();
+    renderDeckList();
   }
 
   function moveCard(idx, delta) {
