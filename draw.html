@@ -8950,6 +8950,10 @@
       if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
       fbAuth = firebase.auth();
       fbDb = firebase.firestore();
+      // Enable IndexedDB offline persistence so drawings load instantaneously from local cache
+      try {
+        fbDb.enablePersistence({ synchronizeTabs: true }).catch(() => {});
+      } catch {}
       fbAuth.onAuthStateChanged(user => {
         cloudUser = user || null;
         renderCloudModalState();
@@ -9095,57 +9099,172 @@
     });
   }
 
+  // Fast in-memory + IndexedDB cache per workspace so switching schools or reopening is instant!
+  const wsMemoryCache = new Map(); // wsId -> { updatedAt, excelPlays, drawings: Map }
+
+  function saveDrawExcelIdb(wsId, updatedAt, excelPlays) {
+    try {
+      const req = indexedDB.open('ScoutDrawCache_v1', 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains('ws')) req.result.createObjectStore('ws');
+      };
+      req.onsuccess = () => {
+        try {
+          const tx = req.result.transaction('ws', 'readwrite');
+          tx.objectStore('ws').put({ updatedAt, excelPlays }, 'excel_' + wsId);
+        } catch {}
+      };
+    } catch {}
+  }
+
+  function loadDrawExcelIdb(wsId) {
+    return new Promise(resolve => {
+      try {
+        const req = indexedDB.open('ScoutDrawCache_v1', 1);
+        req.onupgradeneeded = () => {
+          if (!req.result.objectStoreNames.contains('ws')) req.result.createObjectStore('ws');
+        };
+        req.onsuccess = () => {
+          try {
+            const tx = req.result.transaction('ws', 'readonly');
+            const g = tx.objectStore('ws').get('excel_' + wsId);
+            g.onsuccess = () => resolve(g.result || null);
+            g.onerror = () => resolve(null);
+          } catch { resolve(null); }
+        };
+        req.onerror = () => resolve(null);
+      } catch { resolve(null); }
+    });
+  }
+
   async function selectWorkspaceInModal(wsId) {
     if (!fbDb || !wsId) return;
     selectedWsId = wsId;
-    const ws = workspacesCache.find(w => w.id === wsId);
-    const listEl = document.getElementById('cloudRoomList');
-    if (listEl) listEl.innerHTML = '<div style="font-size:12px;color:var(--text-muted);text-align:center;padding:24px;">試合データを読み込み中...</div>';
+    const mem = wsMemoryCache.get(wsId);
+    if (mem) {
+      wsExcelPlays = mem.excelPlays || [];
+      wsExcelUpdatedAt = mem.updatedAt || 0;
+      wsDrawingsMap = new Map(mem.drawings);
+      renderCloudGameLibrary();
+    } else {
+      const listEl = document.getElementById('cloudRoomList');
+      if (listEl) listEl.innerHTML = '<div style="font-size:12px;color:var(--text-muted);text-align:center;padding:24px;">試合データを読み込み中...</div>';
+    }
 
-    // Subscribe to this workspace's metadata & drawings if not already active on it
-    if (activeWsId !== wsId) {
+    if (activeWsId !== wsId || !mem) {
       await attachWorkspaceListeners(wsId);
     }
     renderCloudGameLibrary();
   }
 
+  let attachSeq = 0;
+
   async function attachWorkspaceListeners(wsId) {
     if (!fbDb || !wsId) return;
+    const mySeq = ++attachSeq;
     if (unsubWsDoc) { unsubWsDoc(); unsubWsDoc = null; }
     if (unsubDrawingsCol) { unsubDrawingsCol(); unsubDrawingsCol = null; }
 
     const wsRef = fbDb.collection('workspaces').doc(wsId);
-    wsExcelPlays = [];
-    wsExcelUpdatedAt = 0;
-    wsDrawingsMap.clear();
+    const wsMeta = workspacesCache.find(w => w.id === wsId) || null;
+    const mem = wsMemoryCache.get(wsId);
 
-    // Load initial Excel + drawings snapshot
-    try {
-      const [docSnap, drawSnap] = await Promise.all([
-        wsRef.get(),
-        wsRef.collection('drawings').get()
-      ]);
-      const meta = docSnap.exists ? (docSnap.data() || {}) : {};
-      wsExcelUpdatedAt = meta.updatedAt || 0;
-      if (meta.excel && meta.excel.chunkCount > 0) {
-        wsExcelPlays = await readWsExcelChunks(wsRef, meta.excel.chunkCount);
-      }
-      drawSnap.forEach(d => {
-        wsDrawingsMap.set(d.id, { id: d.id, ...(d.data() || {}) });
-      });
-    } catch (err) {
-      console.warn('attachWorkspaceListeners initial load error:', err);
+    if (mem) {
+      wsExcelPlays = mem.excelPlays || [];
+      wsExcelUpdatedAt = mem.updatedAt || 0;
+      wsDrawingsMap = new Map(mem.drawings);
+    } else {
+      wsExcelPlays = [];
+      wsExcelUpdatedAt = 0;
+      wsDrawingsMap.clear();
     }
 
-    // Live listener for Excel re-imports in Scout Workflow!
+    // 1. Fast Excel restore from IndexedDB cache if updatedAt matches, otherwise fetch chunks once
+    const loadExcelFast = async () => {
+      try {
+        const meta = wsMeta || (await wsRef.get().then(d => d.exists ? (d.data() || {}) : {}));
+        if (mySeq !== attachSeq) return;
+        const remoteTs = meta.updatedAt || 0;
+        if (meta.excel && meta.excel.chunkCount > 0) {
+          if (mem && mem.updatedAt === remoteTs && Array.isArray(mem.excelPlays) && mem.excelPlays.length) {
+            wsExcelPlays = mem.excelPlays;
+            wsExcelUpdatedAt = remoteTs;
+          } else {
+            const cachedIdb = await loadDrawExcelIdb(wsId);
+            if (mySeq !== attachSeq) return;
+            if (cachedIdb && cachedIdb.updatedAt === remoteTs && Array.isArray(cachedIdb.excelPlays) && cachedIdb.excelPlays.length) {
+              wsExcelPlays = cachedIdb.excelPlays;
+              wsExcelUpdatedAt = remoteTs;
+            } else {
+              wsExcelPlays = await readWsExcelChunks(wsRef, meta.excel.chunkCount);
+              if (mySeq !== attachSeq) return;
+              wsExcelUpdatedAt = remoteTs;
+              saveDrawExcelIdb(wsId, remoteTs, wsExcelPlays);
+            }
+          }
+        } else {
+          wsExcelPlays = [];
+          wsExcelUpdatedAt = remoteTs;
+        }
+        wsMemoryCache.set(wsId, { updatedAt: wsExcelUpdatedAt, excelPlays: wsExcelPlays, drawings: new Map(wsDrawingsMap) });
+        renderCloudGameLibrary();
+      } catch (err) {
+        console.warn('loadExcelFast error:', err);
+      }
+    };
+
+    // 2. Single-shot drawings onSnapshot (eliminates redundant .get() + .onSnapshot() double fetch!)
+    let firstDrawSnapDone = false;
+    const firstDrawPromise = new Promise(resolve => {
+      unsubDrawingsCol = wsRef.collection('drawings').onSnapshot(snap => {
+        if (mySeq !== attachSeq) { resolve(); return; }
+        let hasRemoteChange = false;
+        if (!firstDrawSnapDone) {
+          wsDrawingsMap.clear();
+          snap.forEach(doc => {
+            wsDrawingsMap.set(doc.id, { id: doc.id, ...(doc.data() || {}) });
+          });
+          firstDrawSnapDone = true;
+          resolve();
+        } else {
+          snap.docChanges().forEach(chg => {
+            const d = chg.doc.data() || {};
+            if (chg.type === 'removed') {
+              wsDrawingsMap.delete(chg.doc.id);
+              if (!chg.doc.metadata.hasPendingWrites) hasRemoteChange = true;
+            } else {
+              wsDrawingsMap.set(chg.doc.id, { id: chg.doc.id, ...d });
+              if (!chg.doc.metadata.hasPendingWrites && d._clientId !== CLIENT_ID) {
+                hasRemoteChange = true;
+              }
+            }
+          });
+          if (hasRemoteChange && activeWsId === wsId && activeGameName) {
+            applyRemoteDrawingsToActiveGame();
+          }
+        }
+        wsMemoryCache.set(wsId, { updatedAt: wsExcelUpdatedAt, excelPlays: wsExcelPlays, drawings: new Map(wsDrawingsMap) });
+        renderCloudGameLibrary();
+      }, err => {
+        console.warn('drawings snapshot error:', err);
+        resolve();
+      });
+    });
+
+    await Promise.all([loadExcelFast(), firstDrawPromise]);
+    if (mySeq !== attachSeq) return;
+
+    // 3. Live listener for future Excel re-imports in Scout Workflow
     unsubWsDoc = wsRef.onSnapshot(async doc => {
-      if (!doc.exists) return;
+      if (mySeq !== attachSeq || !doc.exists) return;
       const meta = doc.data() || {};
       if (meta.updatedAt && meta.updatedAt !== wsExcelUpdatedAt) {
         wsExcelUpdatedAt = meta.updatedAt;
         if (meta.excel && meta.excel.chunkCount > 0) {
           try {
             wsExcelPlays = await readWsExcelChunks(wsRef, meta.excel.chunkCount);
+            saveDrawExcelIdb(wsId, wsExcelUpdatedAt, wsExcelPlays);
+            wsMemoryCache.set(wsId, { updatedAt: wsExcelUpdatedAt, excelPlays: wsExcelPlays, drawings: new Map(wsDrawingsMap) });
             if (activeWsId === wsId && activeGameName) {
               refreshTitlesFromLatestExcel();
               showToast('📊 Excelの最新情報でタイトルを自動更新しました！');
@@ -9157,27 +9276,6 @@
         renderCloudGameLibrary();
       }
     }, () => {});
-
-    // Live listener for real-time drawing sync across all staff!
-    unsubDrawingsCol = wsRef.collection('drawings').onSnapshot(snap => {
-      let hasRemoteChange = false;
-      snap.docChanges().forEach(chg => {
-        const d = chg.doc.data() || {};
-        if (chg.type === 'removed') {
-          wsDrawingsMap.delete(chg.doc.id);
-          if (!chg.doc.metadata.hasPendingWrites) hasRemoteChange = true;
-        } else {
-          wsDrawingsMap.set(chg.doc.id, { id: chg.doc.id, ...d });
-          if (!chg.doc.metadata.hasPendingWrites && d._clientId !== CLIENT_ID) {
-            hasRemoteChange = true;
-          }
-        }
-      });
-      if (hasRemoteChange && activeWsId === wsId && activeGameName) {
-        applyRemoteDrawingsToActiveGame();
-      }
-      renderCloudGameLibrary();
-    }, err => console.warn('drawings snapshot error:', err));
   }
 
   function buildWorkspaceGamesList() {
