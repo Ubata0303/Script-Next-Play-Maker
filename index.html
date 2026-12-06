@@ -2016,64 +2016,27 @@
       <div class="import-header">
         <div class="import-badge-tag">
           <span class="dot"></span>
-          <span>HUDL &amp; FBD DATA IMPORTER</span>
+          <span>HUDL DATA IMPORTER</span>
         </div>
-        <h1 class="import-title">Excel・FBDファイルをインポート</h1>
+        <h1 class="import-title">Excelファイルをインポート</h1>
         <p class="import-desc">
-          Hudlからエクスポートした <code>.xlsx</code> ファイルと、図面の <code>.fbd</code> ファイルをここでまとめて取り込めます。<br>
-          取り込んだデータは「2. ライブレポート」「3. Walkthrough用」「4. 練習用」のすべての画面に反映されます。
+          Hudlからエクスポートした <code>.xlsx</code> ファイルをここで取り込めます。<br>
+          取り込んだデータは「2. ライブレポート」「3. Walkthrough用」「4. 練習用」に反映され、図面は「5. プレー作図」と自動連動します。
         </p>
       </div>
 
       <!-- Step A: Excel Drop Zone -->
-      <div style="font-size:13px;font-weight:800;color:#0F172A;margin-bottom:6px;">① Hudl Excelファイル（必須）</div>
+      <div style="font-size:13px;font-weight:800;color:#0F172A;margin-bottom:6px;">Hudl Excelファイル（複数選択・後から追加取り込み可）</div>
       <div class="drop-zone" id="dropZone" style="margin-top:6px;padding:34px 20px;">
         <div class="drop-icon" style="font-size:36px;">📊</div>
         <div class="drop-title">ここに Excel (.xlsx) ファイルをドロップ</div>
-        <div class="drop-subtitle">またはクリックしてファイルを選択</div>
-        <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" style="display:none">
+        <div class="drop-subtitle">またはクリックしてファイルを選択（複数ファイル同時・追加もOK）</div>
+        <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" multiple style="display:none">
       </div>
 
-      <div class="import-action-row">
-        <button class="btn-sample" id="btnSample">🧪 サンプル対戦相手で試す</button>
+      <div class="import-action-row" style="justify-content:flex-end;">
         <span style="font-size: 12px; color: var(--text-muted);" id="savedStatusText"></span>
       </div>
-
-      <!-- Step B: FBD Drop Zone (Optional, shared across all views) -->
-      <div style="font-size:13px;font-weight:800;color:#0F172A;margin-top:24px;margin-bottom:6px;">② Football Designer 図面ファイル（任意・複数試合まとめてOK）</div>
-      <div class="fbd-drop-box" id="fbdDropZone" style="margin-top:6px;">
-        <div style="display:flex;align-items:center;gap:12px;">
-          <span style="font-size:26px;">🏈</span>
-          <div>
-            <div style="font-size:14px;font-weight:800;color:#0F172A;">ここに FBD (.fbd) ファイルをドロップ</div>
-            <div style="font-size:12px;color:#64748B;">取り込むと、3. Walkthrough用・4. 練習用の両方でスクリプト対応の <code>.fbd</code> を出力できます</div>
-          </div>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <span class="sc-btn-ghost" style="padding:6px 12px;font-size:12px;">📂 .fbd を選択</span>
-          <button type="button" class="sc-btn-ghost" id="btnClearFbd" style="padding:6px 12px;font-size:12px;color:#DC2626;display:none;">クリア</button>
-        </div>
-        <input type="file" id="fbdFileInput" accept=".fbd" multiple style="display:none">
-      </div>
-      <div class="fbd-chips" id="fbdFileChips" style="display:none;"></div>
-
-      <!-- Step C: PDF Diagram Drop Zone (Optional, for future use) -->
-      <div style="font-size:13px;font-weight:800;color:#0F172A;margin-top:24px;margin-bottom:6px;">③ 図面PDFファイル（任意・複数試合まとめてOK）</div>
-      <div class="fbd-drop-box" id="pdfDropZone" style="margin-top:6px;">
-        <div style="display:flex;align-items:center;gap:12px;">
-          <span style="font-size:26px;">📑</span>
-          <div>
-            <div style="font-size:14px;font-weight:800;color:#0F172A;">ここに 図面 PDF (.pdf) ファイルをドロップ</div>
-            <div style="font-size:12px;color:#64748B;">複数試合の図面PDFをまとめて取り込んで保持できます（ブラウザ内のみで処理）</div>
-          </div>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <span class="sc-btn-ghost" style="padding:6px 12px;font-size:12px;">📂 .pdf を選択</span>
-          <button type="button" class="sc-btn-ghost" id="btnClearPdf" style="padding:6px 12px;font-size:12px;color:#DC2626;display:none;">クリア</button>
-        </div>
-        <input type="file" id="pdfFileInput" accept=".pdf,application/pdf" multiple style="display:none">
-      </div>
-      <div class="fbd-chips" id="pdfFileChips" style="display:none;"></div>
 
       <!-- Parsed Result Panel -->
       <div class="import-status-panel" id="importStatusPanel">
@@ -2314,8 +2277,8 @@
           <span style="font-size:12px;color:var(--text-light);margin-left:6px;">（未選択 = 全試合）</span>
         </div>
         <div class="fbd-status-bar">
-          <div id="wtFbdSummary">🏈 FBD未読込（「1. インポート」で .fbd ファイルを追加できます）</div>
-          <button type="button" class="btn-reset-link" onclick="showView('import')">📂 インポート画面でFBDを追加・変更</button>
+          <div id="wtFbdSummary">🎨 ScoutDraw の図面と自動連動中</div>
+          <button type="button" class="btn-reset-link" onclick="document.getElementById('tabDrawApp').click()">🎨 5. プレー作図を開く ↗</button>
         </div>
       </div>
 
@@ -2351,8 +2314,8 @@
         </div>
 
         <div class="fbd-status-bar" style="margin-top:16px;">
-          <div id="wtBlockFbdSummary">🏈 FBD未読込（「1. インポート」で .fbd ファイルを追加できます）</div>
-          <button type="button" class="btn-reset-link" onclick="showView('import')">📂 インポート画面でFBD・PDFを追加・変更</button>
+          <div id="wtBlockFbdSummary">🎨 ScoutDraw の図面と自動連動中</div>
+          <button type="button" class="btn-reset-link" onclick="document.getElementById('tabDrawApp').click()">🎨 5. プレー作図を開く ↗</button>
         </div>
       </div>
 
@@ -2381,8 +2344,8 @@
           <span style="width:8px;height:8px;border-radius:50%;background:#10B981;"></span>
           <span style="font-size:17px;font-weight:800;color:#0F172A;">練習用スクリプト</span>
         </div>
-        <div id="scFbdSummary" style="font-size:12px;">🏈 FBD未読込</div>
-        <button type="button" class="btn-reset-link" onclick="showView('import')" style="font-size:11.5px;">📂 FBD追加・変更</button>
+        <div id="scFbdSummary" style="font-size:12px;">🎨 Draw図面連動</div>
+        <button type="button" class="btn-reset-link" onclick="document.getElementById('tabDrawApp').click()" style="font-size:11.5px;">🎨 プレー作図 ↗</button>
       </div>
       <div class="pb-topbar-right">
         <label class="pb-inline-setting">学校名
@@ -2524,7 +2487,7 @@
   <div class="fb-login-card">
     <div class="fb-login-badge">☁️ TEAM CLOUD SYNC</div>
     <h2 class="fb-login-title">チームログイン</h2>
-    <p class="fb-login-desc">ログインすると、Excel・FBD・PDF・練習スクリプト履歴がチーム全員と自動で同期されます。</p>
+    <p class="fb-login-desc">ログインすると、Excel・作図データ・練習スクリプト履歴がチーム全員と自動で同期されます。</p>
     <div id="fbLoginErr" class="fb-login-err"></div>
     <form id="fbLoginForm">
       <div class="fb-login-field">
@@ -2609,11 +2572,11 @@ const dropZone = document.getElementById("dropZone");
 const fileInput = document.getElementById("fileInput");
 const importStatusPanel = document.getElementById("importStatusPanel");
 const btnLaunch = document.getElementById("btnLaunch");
-const btnSample = document.getElementById("btnSample");
 
 dropZone.onclick = () => fileInput.click();
 fileInput.onchange = e => {
-  if (e.target.files.length) handleExcelFile(e.target.files[0]);
+  if (e.target.files.length) handleExcelFiles([...e.target.files]);
+  fileInput.value = "";
 };
 
 ["dragenter", "dragover"].forEach(evt => {
@@ -2629,20 +2592,8 @@ fileInput.onchange = e => {
   });
 });
 dropZone.addEventListener("drop", e => {
-  if (e.dataTransfer.files.length) handleExcelFile(e.dataTransfer.files[0]);
+  if (e.dataTransfer.files.length) handleExcelFiles([...e.dataTransfer.files]);
 });
-
-btnSample.onclick = () => {
-  fetch("sample/master.json")
-    .then(r => r.json())
-    .then(j => {
-      const plays = j.plays || j;
-      processIncomingPlays("Wolves サンプルデータ", plays);
-    })
-    .catch(() => {
-      alert("サンプルデータの読み込みに失敗しました。");
-    });
-};
 
 btnLaunch.onclick = () => {
   if (PARSED_TEMP_PLAYS && PARSED_TEMP_PLAYS.length) {
@@ -2677,88 +2628,134 @@ const EXCEL_MAP = {
   "OPP TEAM": "opp_team"
 };
 
-async function handleExcelFile(file) {
+async function parseExcelFileToPlays(file) {
   if (typeof XLSX === "undefined") {
     alert("Excel解析ライブラリを読み込み中です。少々お待ちください。");
-    return;
+    return null;
   }
-  try {
-    const data = await file.arrayBuffer();
-    const wb = XLSX.read(data, { type: "array" });
-    const sheet = wb.Sheets[wb.SheetNames[0]];
-    const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
-    if (!rows.length) {
-      alert("シートにデータが存在しません。");
-      return;
+  const data = await file.arrayBuffer();
+  const wb = XLSX.read(data, { type: "array" });
+  const sheet = wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+  if (!rows.length) {
+    alert(`「${file.name}」のシートにデータが存在しません。`);
+    return null;
+  }
+
+  const head = (rows[0] || []).map(h => String(h).trim().toUpperCase());
+  const plays = [];
+  const cleanName = file.name.replace(/\.[^.]+$/, "");
+
+  rows.slice(1).forEach((r, idx) => {
+    if (r.every(v => v === "" || v == null)) return;
+    const d = {};
+    for (const col in EXCEL_MAP) {
+      let v = "";
+      if (head.includes(col)) {
+        v = r[head.indexOf(col)];
+      } else if (col === "OPP TEAM") {
+        const oppIdx = head.findIndex(h => h === "OPP" || h === "OPPONENT" || h === "OPP TEAM" || h === "OPP_TEAM");
+        if (oppIdx >= 0) v = r[oppIdx];
+      }
+      if (typeof v === "string") v = v.trim();
+      if (v == null) v = "";
+
+      // Play Type Normalization
+      if (col === "PLAY TYPE" && v !== "") {
+        if (/RUN/i.test(v)) v = "Run";
+        else if (/PASS/i.test(v)) v = "Pass";
+      }
+      d[EXCEL_MAP[col]] = v;
     }
 
-    const head = (rows[0] || []).map(h => String(h).trim().toUpperCase());
-    const plays = [];
-    const cleanName = file.name.replace(/\.[^.]+$/, "");
+    // Capture PLAY TYPE (D) for RPO filtering (ignore spaces in header name)
+    const ptDIdx = head.findIndex(h => h.replace(/\s+/g, "") === "PLAYTYPE(D)");
+    if (ptDIdx >= 0 && r[ptDIdx] != null) {
+      d.play_type_d = String(r[ptDIdx]).trim();
+    } else {
+      d.play_type_d = d.type || "";
+    }
 
-    rows.slice(1).forEach((r, idx) => {
-      if (r.every(v => v === "" || v == null)) return;
-      const d = {};
-      for (const col in EXCEL_MAP) {
-        let v = "";
-        if (head.includes(col)) {
-          v = r[head.indexOf(col)];
-        } else if (col === "OPP TEAM") {
-          const oppIdx = head.findIndex(h => h === "OPP" || h === "OPPONENT" || h === "OPP TEAM" || h === "OPP_TEAM");
-          if (oppIdx >= 0) v = r[oppIdx];
-        }
-        if (typeof v === "string") v = v.trim();
-        if (v == null) v = "";
-
-        // Play Type Normalization
-        if (col === "PLAY TYPE" && v !== "") {
-          if (/RUN/i.test(v)) v = "Run";
-          else if (/PASS/i.test(v)) v = "Pass";
-        }
-        d[EXCEL_MAP[col]] = v;
-      }
-
-      // Capture PLAY TYPE (D) for RPO filtering (ignore spaces in header name)
-      const ptDIdx = head.findIndex(h => h.replace(/\s+/g, "") === "PLAYTYPE(D)");
-      if (ptDIdx >= 0 && r[ptDIdx] != null) {
-        d.play_type_d = String(r[ptDIdx]).trim();
-      } else {
-        d.play_type_d = d.type || "";
-      }
-
-      // Capture OFF FORM(B) for Shift detection (ignore spaces in header name)
-      const formBIdx = head.findIndex(h => {
-        const k = h.replace(/\s+/g, "");
-        return k === "OFFFORM(B)" || k === "FORMATIONB";
-      });
-      d.shift = (formBIdx >= 0 && r[formBIdx] != null) ? String(r[formBIdx]).trim() : "";
-
-      // Capture 2min column (case/space-insensitive)
-      const twoMinIdx = head.findIndex(h => {
-        const k = h.replace(/[\s\-_]+/g, "");
-        return k === "2MIN" || k === "2MINUTE";
-      });
-      d.two_min = (twoMinIdx >= 0 && r[twoMinIdx] != null) ? String(r[twoMinIdx]).trim() : "";
-
-      const opp = d.opp_team || cleanName || "Game";
-      d.game = opp;
-      d.opp_team = opp;
-      d.dn = Number(d.dn) || null;
-      d.dist = Number(d.dist) || null;
-      d.gain = Number(d.gain) || 0;
-      d.play = d.play || (idx + 1);
-      d.src = opp + " #" + d.play;
-
-      plays.push(d);
+    // Capture OFF FORM(B) for Shift detection (ignore spaces in header name)
+    const formBIdx = head.findIndex(h => {
+      const k = h.replace(/\s+/g, "");
+      return k === "OFFFORM(B)" || k === "FORMATIONB";
     });
+    d.shift = (formBIdx >= 0 && r[formBIdx] != null) ? String(r[formBIdx]).trim() : "";
 
-    processIncomingPlays(file.name, plays);
+    // Capture 2min column (case/space-insensitive)
+    const twoMinIdx = head.findIndex(h => {
+      const k = h.replace(/[\s\-_]+/g, "");
+      return k === "2MIN" || k === "2MINUTE";
+    });
+    d.two_min = (twoMinIdx >= 0 && r[twoMinIdx] != null) ? String(r[twoMinIdx]).trim() : "";
 
-  } catch (err) {
-    console.error("Excel parse error:", err);
-    alert("Excelファイルの読み込み中にエラーが発生しました: " + err.message);
-  }
+    const opp = d.opp_team || cleanName || "Game";
+    d.game = opp;
+    d.opp_team = opp;
+    d.dn = Number(d.dn) || null;
+    d.dist = Number(d.dist) || null;
+    d.gain = Number(d.gain) || 0;
+    d.play = d.play || (idx + 1);
+    d.src = opp + " #" + d.play;
+
+    plays.push(d);
+  });
+
+  return plays;
 }
+
+function mergeExcelPlaysByGame(existingPlays, incomingPlays) {
+  const base = Array.isArray(existingPlays) ? existingPlays : [];
+  if (!base.length) return [...incomingPlays];
+  const incomingGames = new Set(incomingPlays.map(p => String(p.game || p.opp_team || "").trim()).filter(Boolean));
+  const kept = base.filter(p => !incomingGames.has(String(p.game || p.opp_team || "").trim()));
+  return [...kept, ...incomingPlays];
+}
+
+async function handleExcelFiles(files) {
+  const excelFiles = files.filter(f => /\.(xlsx|xls|csv)$/i.test(f.name));
+  if (!excelFiles.length) {
+    alert("Excel (.xlsx / .xls / .csv) ファイルを選択してください。");
+    return;
+  }
+  const wasEmpty = !Array.isArray(PARSED_TEMP_PLAYS) || PARSED_TEMP_PLAYS.length === 0;
+  let merged = wasEmpty ? [] : [...PARSED_TEMP_PLAYS];
+  const addedNames = [];
+  for (const file of excelFiles) {
+    try {
+      const plays = await parseExcelFileToPlays(file);
+      if (plays && plays.length) {
+        merged = mergeExcelPlaysByGame(merged, plays);
+        addedNames.push(file.name);
+      }
+    } catch (err) {
+      console.error("Excel parse error:", file.name, err);
+      alert(`Excelファイル「${file.name}」の読み込み中にエラーが発生しました: ${err.message}`);
+    }
+  }
+  if (!addedNames.length) return;
+  const oppCnt = new Set(merged.map(p => p.game || p.opp_team).filter(Boolean)).size;
+  const label = (addedNames.length === 1 && wasEmpty)
+    ? addedNames[0]
+    : `統合Excel (${oppCnt}試合・+${addedNames[addedNames.length - 1]})`;
+  processIncomingPlays(label, merged);
+}
+
+async function handleExcelFile(file) {
+  return handleExcelFiles([file]);
+}
+
+window.removeExcelGame = function(gameName) {
+  if (!Array.isArray(PARSED_TEMP_PLAYS)) return;
+  const remaining = PARSED_TEMP_PLAYS.filter(p => (p.game || p.opp_team) !== gameName);
+  if (!remaining.length) {
+    if (btnClearExcel) btnClearExcel.click();
+    return;
+  }
+  const oppCnt = new Set(remaining.map(p => p.game || p.opp_team).filter(Boolean)).size;
+  processIncomingPlays(`統合Excel (${oppCnt}試合)`, remaining);
+};
 
 function processIncomingPlays(fileName, plays, skipPersist) {
   PARSED_TEMP_PLAYS = plays;
@@ -2776,7 +2773,7 @@ function processIncomingPlays(fileName, plays, skipPersist) {
   const oppTagsBox = document.getElementById("oppTags");
   oppTagsBox.innerHTML = oppList.map(opp => {
     const count = plays.filter(p => (p.game === opp || p.opp_team === opp)).length;
-    return `<span class="opp-tag">🏈 ${escapeHtml(opp)} (${count} スナップ)</span>`;
+    return `<span class="opp-tag">🏈 ${escapeHtml(opp)} (${count} スナップ) <button type="button" onclick="removeExcelGame('${escapeJs(opp)}')" title="この試合をExcelデータから削除" style="border:none;background:transparent;color:#64748B;cursor:pointer;font-weight:800;margin-left:3px;padding:0 2px;">✕</button></span>`;
   }).join("");
 
   importStatusPanel.style.display = "block";
@@ -3659,26 +3656,23 @@ function buildScriptFor(mode) {
     }
   });
 
-  const dlBtnId = p + "DlFbd";
   const dlPdfBtnId = p + "DlPdf";
   const copyBtnId = p + "CopyFormatted";
   const copyExcelBtnId = p + "CopyExcelTsv";
-  const fbdFileLabel = mode === "walkthrough" ? "walkthrough.fbd" : "script.fbd";
   const pdfFileLabel = mode === "walkthrough" ? "walkthrough.pdf" : "script.pdf";
   const hasPdf = PDF_STORE.files.length > 0 || (typeof DRAWING_STORE !== "undefined" && DRAWING_STORE.list.length > 0);
   const pdfStat = hasPdf ? countPdfMatchesForRows(script) : { matchedRows: 0, totalPages: 0 };
 
   out.innerHTML = `
     <div class="sc-actions">
-      <button class="sc-btn-fbd" id="${dlBtnId}" ${fbdTotalCards ? "" : "disabled"} title="${hasFbd ? "" : "「1. インポート」で .fbd ファイルをドロップすると有効になります"}">🏈 ${fbdFileLabel} をダウンロード${hasFbd ? ` (${fbdMatchedRows}/${script.length}プレー・${fbdTotalCards}枚)` : "（FBD未読込）"}</button>
-      <button class="sc-btn-primary" id="${dlPdfBtnId}" style="background:#2563EB;" ${pdfStat.totalPages ? "" : "disabled"} title="${hasPdf ? "" : "「1. インポート」の③で図面PDFをドロップすると有効になります"}">📑 ${pdfFileLabel}${hasPdf ? ` (${pdfStat.matchedRows}/${script.length}・${pdfStat.totalPages}P)` : "（PDF未読込）"}</button>
+      <button class="sc-btn-primary" id="${dlPdfBtnId}" style="background:#2563EB;" ${pdfStat.totalPages ? "" : "disabled"} title="${pdfStat.totalPages ? "" : "「5. プレー作図」で作図またはFBD取込すると有効になります"}">📑 ${pdfFileLabel}${hasPdf ? ` (${pdfStat.matchedRows}/${script.length}・${pdfStat.totalPages}P)` : "（図面なし）"}</button>
       <button class="sc-btn-primary" id="${copyExcelBtnId}" style="background:#047857;">📋 Excel貼付コピー (C〜I列)</button>
       <button class="sc-btn-ghost" id="${copyBtnId}">📋 出力表記コピー</button>
       <span style="font-size:12px;color:var(--text-muted);align-self:center;">対象: ${escapeHtml(games)} ・ 相手オフェンス ${pool.length} スナップ ・ シード ${seed}</span>
     </div>
     <div class="sc-table-wrap" style="overflow-x:auto;">
       <table class="sc-table">
-        <thead><tr><th>#</th><th>Situation</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th><th>Src</th>${hasFbd ? "<th>FBD</th>" : ""}<th>出力表記</th></tr></thead>
+        <thead><tr><th>#</th><th>Situation</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th><th>Src</th><th>出力表記</th></tr></thead>
         <tbody>
           ${script.map(r => `
             <tr>
@@ -3689,8 +3683,7 @@ function buildScriptFor(mode) {
               <td>${r.formation ? escapeHtml(r.formation) : dash}${r.shift ? `<span class="sc-motion" style="color:#0369A1;">Shift: ${escapeHtml(r.shift)}</span>` : ""}${r.motion ? `<span class="sc-motion">Motion: ${escapeHtml(r.motion)}</span>` : ""}</td>
               <td class="play">${escapeHtml(r.play)}</td>
               <td><span class="sc-type ${r.type === "Run" ? "run" : "pass"}">${r.type}</span></td>
-              <td class="sc-src">${escapeHtml(r.src)}</td>
-              ${hasFbd ? `<td>${r.fbdCards.length ? `<span class="fbd-badge-ok">✓ ${r.fbdCards.length}枚</span>` : '<span class="fbd-badge-miss">なし</span>'}</td>` : ""}
+              <td class="sc-src">${renderSrcCell(r.src)}</td>
               <td style="font-family:monospace;font-size:12.5px;color:#0F172A;font-weight:600;background:#F8FAFC;user-select:all;">${escapeHtml(r.formatted)}</td>
             </tr>`).join("")}
         </tbody>
@@ -3718,7 +3711,6 @@ function buildScriptFor(mode) {
     ${notes.length ? `<div class="sc-notes">${notes.map(n => "⚠️ " + escapeHtml(n)).join("<br>")}</div>` : ""}
   `;
 
-  document.getElementById(dlBtnId).onclick = () => downloadScriptFbd(mode);
   document.getElementById(dlPdfBtnId).onclick = e => downloadScriptPdf(mode, e.currentTarget);
   document.getElementById(copyExcelBtnId).onclick = e => copyExcelPasteTsv(script, e.currentTarget);
   document.getElementById(copyBtnId).onclick = async e => {
@@ -4119,38 +4111,24 @@ function matchFbdCards(row) {
   return [];
 }
 
-function renderFbdChips() {
-  const box = document.getElementById("fbdFileChips");
+function renderDrawSyncSummaries() {
+  const cnt = (typeof DRAWING_STORE !== "undefined" && Array.isArray(DRAWING_STORE.list)) ? DRAWING_STORE.list.length : 0;
+  const msg = cnt > 0
+    ? `<span style="color:#059669;font-weight:700;">🎨 ScoutDraw 図面連動中（作図済 ${cnt}枚）</span>`
+    : '🎨 ScoutDraw 図面連動中（「5. プレー作図」で作図・FBD取込するとPDF出力やクリック表示ができます）';
+  const scMsg = cnt > 0
+    ? `<span style="color:#059669;font-weight:700;">🎨 Draw図面 ${cnt}枚</span>`
+    : '<span style="color:#64748B;">🎨 Draw図面 0枚</span>';
   const wtSum = document.getElementById("wtFbdSummary");
   const wtBlockSum = document.getElementById("wtBlockFbdSummary");
   const scSum = document.getElementById("scFbdSummary");
+  if (wtSum) wtSum.innerHTML = msg;
+  if (wtBlockSum) wtBlockSum.innerHTML = msg;
+  if (scSum) scSum.innerHTML = scMsg;
+}
 
-  if (!FBD_STORE.files.length) {
-    if (box) { box.style.display = "none"; box.innerHTML = ""; }
-    if (btnClearFbd) btnClearFbd.style.display = "none";
-    const emptyMsg = '🏈 FBD未読込（「1. インポート」で .fbd ファイルを追加できます）';
-    if (wtSum) wtSum.innerHTML = emptyMsg;
-    if (wtBlockSum) wtBlockSum.innerHTML = emptyMsg;
-    if (scSum) scSum.innerHTML = emptyMsg;
-    if (typeof wtBlockRenderResult === "function") wtBlockRenderResult();
-    return;
-  }
-
-  if (box) {
-    box.style.display = "flex";
-    box.innerHTML = FBD_STORE.files.map(f => {
-      const kb = Math.round((f.rawByteLength || f.byteLength || 0) / 1024);
-      const warn = f.cardCount === 0 ? ` [${kb}KB hex:${f.magicHex || "?"}]` : "";
-      return `<span class="fbd-chip">🏈 ${escapeHtml(f.name)} (${f.cardCount}枚${warn})</span>`;
-    }).join("");
-  }
-  if (btnClearFbd) btnClearFbd.style.display = "inline-block";
-
-  const totalCards = FBD_STORE.files.reduce((s, f) => s + f.cardCount, 0);
-  const summaryHtml = `<span style="color:#059669;font-weight:700;">✓ FBD読込済: ${FBD_STORE.files.length}ファイル（計 ${totalCards}枚）</span>`;
-  if (wtSum) wtSum.innerHTML = summaryHtml;
-  if (wtBlockSum) wtBlockSum.innerHTML = summaryHtml;
-  if (scSum) scSum.innerHTML = summaryHtml;
+function renderFbdChips() {
+  renderDrawSyncSummaries();
   if (typeof wtBlockRenderResult === "function") wtBlockRenderResult();
 }
 
@@ -4652,10 +4630,10 @@ function renderPracticePool() {
   const body = document.getElementById("pbPoolBody");
   if (!head || !body) return;
 
-  head.innerHTML = `<tr><th style="width:110px;">追加</th><th>過去回数（スナップ / PLAY計）</th><th>Src（試合 #No）</th><th>Ball On</th><th>D&amp;D</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th>${hasFbd ? "<th>FBD</th>" : ""}</tr>`;
+  head.innerHTML = `<tr><th style="width:110px;">追加</th><th>過去回数（スナップ / PLAY計）</th><th>Src（試合 #No）</th><th>Ball On</th><th>D&amp;D</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th></tr>`;
 
   if (!PB_CURRENT_POOL.length) {
-    body.innerHTML = `<tr><td colspan="${hasFbd ? 11 : 10}" style="color:var(--text-muted);text-align:center;padding:24px;">条件に一致するプレーがありません</td></tr>`;
+    body.innerHTML = `<tr><td colspan="10" style="color:var(--text-muted);text-align:center;padding:24px;">条件に一致するプレーがありません</td></tr>`;
     return;
   }
 
@@ -4665,7 +4643,6 @@ function renderPracticePool() {
     const dist = p.dist != null ? p.dist : (p.dn === 1 ? 10 : "?");
     const ddStr = p.dn ? `${SC_ORD[p.dn] || p.dn} & ${dist}` : "-";
     const added = selCounts[srcText] || 0;
-    const fbdCards = hasFbd ? matchFbdCards({ src: srcText }) : [];
 
     const sc = histCounts.bySnap[srcText] || new Array(10).fill(0);
     const snapTotal = sc.reduce((a, b) => a + b, 0);
@@ -4699,7 +4676,6 @@ function renderPracticePool() {
         <td>${p.raw_form ? escapeHtml(p.raw_form) : dash}${p.shift ? `<span class="sc-motion" style="color:#0369A1;">Shift: ${escapeHtml(p.shift)}</span>` : ""}${p.motion ? `<span class="sc-motion">Motion: ${escapeHtml(p.motion)}</span>` : ""}</td>
         <td class="play">${escapeHtml(p.off_play)}</td>
         <td>${p.type ? `<span class="sc-type ${p.type === "Run" ? "run" : "pass"}">${p.type}</span>` : dash}</td>
-        ${hasFbd ? `<td>${fbdCards.length ? `<span class="fbd-badge-ok">✓ ${fbdCards.length}枚</span>` : '<span class="fbd-badge-miss">なし</span>'}</td>` : ""}
       </tr>`;
   }).join("");
 }
@@ -4803,7 +4779,7 @@ function renderPracticeScript() {
 
   const tableHtml = isSplit
     ? `<table class="sc-table" style="font-size:12.5px;">
-        <thead><tr><th>#</th><th>Depth</th><th>操作</th><th>Type</th>${hasFbd ? "<th>FBD</th>" : ""}<th>出力表記</th></tr></thead>
+        <thead><tr><th>#</th><th>Depth</th><th>操作</th><th>Type</th><th>出力表記</th></tr></thead>
         <tbody>
           ${rows.map((r, i) => `
             <tr>
@@ -4817,13 +4793,12 @@ function renderPracticeScript() {
                 </span>
               </td>
               <td>${r.type ? `<span class="sc-type ${r.type === "Run" ? "run" : "pass"}">${r.type}</span>` : dash}</td>
-              ${hasFbd ? `<td>${r.fbdCards.length ? `<span class="fbd-badge-ok">✓ ${r.fbdCards.length}枚</span>` : '<span class="fbd-badge-miss">なし</span>'}</td>` : ""}
               <td style="font-family:monospace;font-size:12px;color:#0F172A;font-weight:600;background:#F8FAFC;user-select:all;">${escapeHtml(r.formatted)}</td>
             </tr>`).join("")}
         </tbody>
       </table>`
     : `<table class="sc-table">
-        <thead><tr><th>#</th><th>Depth</th><th>操作</th><th>Ball On</th><th>D&amp;D</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th><th>Src</th>${hasFbd ? "<th>FBD</th>" : ""}<th>出力表記</th></tr></thead>
+        <thead><tr><th>#</th><th>Depth</th><th>操作</th><th>Ball On</th><th>D&amp;D</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th><th>Src</th><th>出力表記</th></tr></thead>
         <tbody>
           ${rows.map((r, i) => `
             <tr>
@@ -4844,7 +4819,6 @@ function renderPracticeScript() {
               <td class="play">${escapeHtml(r.play)}</td>
               <td>${r.type ? `<span class="sc-type ${r.type === "Run" ? "run" : "pass"}">${r.type}</span>` : dash}</td>
               <td class="sc-src">${renderSrcCell(r.src)}</td>
-              ${hasFbd ? `<td>${r.fbdCards.length ? `<span class="fbd-badge-ok">✓ ${r.fbdCards.length}枚</span>` : '<span class="fbd-badge-miss">なし</span>'}</td>` : ""}
               <td style="font-family:monospace;font-size:12.5px;color:#0F172A;font-weight:600;background:#F8FAFC;user-select:all;">${escapeHtml(r.formatted)}</td>
             </tr>`).join("")}
         </tbody>
@@ -4875,8 +4849,7 @@ function renderPracticeScript() {
         <button type="button" class="sc-btn-primary" id="pbSaveBtn" style="padding:5px 12px;font-size:12.5px;${isEditing ? "background:#2563EB;" : ""}">${isEditing ? "💾 上書き保存" : "💾 保存"}</button>
       </div>
       <div class="sc-actions" style="margin-bottom:10px;">
-        <button class="sc-btn-fbd" id="scDlFbd" style="padding:7px 12px;font-size:12.5px;" ${fbdTotalCards ? "" : "disabled"} title="${hasFbd ? "" : "「1. インポート」で .fbd ファイルをドロップすると有効になります"}">🏈 script.fbd${hasFbd ? ` (${fbdMatchedRows}/${rows.length}・${fbdTotalCards}枚)` : "（FBD未読込）"}</button>
-        <button class="sc-btn-primary" id="scDlPdf" style="background:#2563EB;padding:7px 12px;font-size:12.5px;" ${pdfStat.totalPages ? "" : "disabled"} title="${hasPdf ? "" : "「1. インポート」の③で図面PDFをドロップすると有効になります"}">📑 script.pdf${hasPdf ? ` (${pdfStat.matchedRows}/${rows.length}・${pdfStat.totalPages}P)` : "（PDF未読込）"}</button>
+        <button class="sc-btn-primary" id="scDlPdf" style="background:#2563EB;padding:7px 12px;font-size:12.5px;" ${pdfStat.totalPages ? "" : "disabled"} title="${pdfStat.totalPages ? "" : "「5. プレー作図」で作図またはFBD取込すると有効になります"}">📑 script.pdf${hasPdf ? ` (${pdfStat.matchedRows}/${rows.length}・${pdfStat.totalPages}P)` : "（図面なし）"}</button>
         <button class="sc-btn-primary" id="scCopyExcelTsv" style="background:#047857;padding:7px 12px;font-size:12.5px;">📋 Excel貼付コピー (C〜I列)</button>
         <button class="sc-btn-ghost" id="scCopyFormatted" style="padding:7px 12px;font-size:12.5px;">📋 出力表記コピー</button>
         <button class="sc-btn-ghost" id="scClearBtn" style="color:#DC2626;margin-left:auto;padding:7px 12px;font-size:12.5px;">🗑 すべてクリア</button>
@@ -4908,7 +4881,6 @@ function renderPracticeScript() {
       setTimeout(() => { newBtn.textContent = "💾 上書き保存"; }, 1800);
     }
   };
-  document.getElementById("scDlFbd").onclick = () => downloadScriptFbd("practice");
   document.getElementById("scDlPdf").onclick = e => downloadScriptPdf("practice", e.currentTarget);
   document.getElementById("scClearBtn").onclick = () => pbClearAll();
   document.getElementById("scCopyExcelTsv").onclick = e => copyExcelPasteTsv(rows, e.currentTarget);
@@ -5161,7 +5133,6 @@ function renderPracticeHistory() {
                 <button type="button" class="sc-btn-ghost" style="padding:4px 10px;font-size:12px;color:#1D4ED8;border-color:#93C5FD;background:#EFF6FF;" onclick="pbEditHistory('${escapeJs(e.id)}')">✏️ 編集</button>
                 <button type="button" class="sc-btn-primary" style="background:#047857;padding:4px 10px;font-size:12px;" onclick="pbCopyHistoryExcel('${escapeJs(e.id)}', this)">📋 Excel貼付</button>
                 <button type="button" class="sc-btn-primary" style="background:#2563EB;padding:4px 10px;font-size:12px;" onclick="pbDownloadHistoryPdf('${escapeJs(e.id)}', this)">📑 PDF</button>
-                <button type="button" class="sc-btn-fbd" style="padding:4px 10px;font-size:12px;" onclick="pbDownloadHistoryFbd('${escapeJs(e.id)}')">🏈 FBD</button>
                 <button type="button" class="sc-btn-ghost" style="padding:4px 10px;font-size:12px;" onclick="pbCopyHistory('${escapeJs(e.id)}', this)">📋 出力表記</button>
                 <button type="button" class="sc-btn-ghost" style="padding:4px 10px;font-size:12px;color:#DC2626;" onclick="pbDeleteHistory('${escapeJs(e.id)}')">🗑 削除</button>
               </div>
@@ -5178,9 +5149,10 @@ function renderPracticeHistory() {
                       if (m) ballDisp = formatPracticeBallOn(null, m[1]);
                     }
                     const srcKey = r.src || String(r.formatted || "").split("/")[0].trim();
+                    const hasDraw = typeof matchDrawingCard === "function" && !!matchDrawingCard(srcKey);
                     const pdfPages = typeof matchPdfPages === "function" ? matchPdfPages(srcKey) : [];
-                    const formattedCell = pdfPages.length > 0
-                      ? `<button type="button" class="pb-src-link" style="font-size:12px;" onclick="openPdfModal('${escapeJs(srcKey)}')" title="クリックしてプレー図を表示（${pdfPages.length}ページ）">${escapeHtml(r.formatted)}</button>`
+                    const formattedCell = (hasDraw || pdfPages.length > 0)
+                      ? `<button type="button" class="pb-src-link" style="font-size:12px;" onclick="openPdfModal('${escapeJs(srcKey)}')" title="${hasDraw ? "クリックして最新の作図を表示・編集" : `クリックしてプレー図を表示（${pdfPages.length}ページ）`}">${escapeHtml(r.formatted)}</button>`
                       : `${escapeHtml(r.formatted)}`;
                     return `
                     <tr>
@@ -5193,7 +5165,7 @@ function renderPracticeHistory() {
                       <td>${r.formation ? escapeHtml(r.formation) : dash}${r.shift ? `<span class="sc-motion" style="color:#0369A1;">Shift: ${escapeHtml(r.shift)}</span>` : ""}${r.motion ? `<span class="sc-motion">Motion: ${escapeHtml(r.motion)}</span>` : ""}</td>
                       <td class="play">${escapeHtml(r.play)}</td>
                       <td>${r.type ? `<span class="sc-type ${r.type === "Run" ? "run" : "pass"}">${r.type}</span>` : dash}</td>
-                      <td style="font-family:monospace;font-size:12px;color:#0F172A;font-weight:600;background:#F8FAFC;${pdfPages.length ? "" : "user-select:all;"}">${formattedCell}</td>
+                      <td style="font-family:monospace;font-size:12px;color:#0F172A;font-weight:600;background:#F8FAFC;${(hasDraw || pdfPages.length) ? "" : "user-select:all;"}">${formattedCell}</td>
                     </tr>`;
                   }).join("")}
                 </tbody>
@@ -5306,6 +5278,7 @@ function rebuildPdfIndex() {
 }
 
 function refreshPracticePdfLinks() {
+  if (typeof renderDrawSyncSummaries === "function") renderDrawSyncSummaries();
   if (RAW_DATA && RAW_DATA.length) {
     renderPracticePool();
     renderPracticeScript();
@@ -6878,8 +6851,7 @@ function wtBlockRenderResult() {
       <div class="wtb-row">
         <button type="button" class="wtb-btn emerald" onclick="wtBlockCopyExcelTsv(this)">📋 Excel貼付コピー (C〜I列)</button>
         <button type="button" class="wtb-btn" onclick="wtBlockDownloadXLSX()">📊 Excel(.xlsx)</button>
-        ${hasFbd ? `<button type="button" class="sc-btn-fbd" style="padding:7px 12px;font-size:12.5px;" onclick="downloadScriptFbd('walkthroughBlock')" ${fbdTotalCards ? "" : "disabled"}>🏈 walkthrough.fbd（${fbdMatchedRows}/${rows.length}・${fbdTotalCards}枚）</button>` : ""}
-        ${hasPdf ? `<button type="button" class="wtb-btn" style="background:#2563EB;border-color:#2563EB;color:#FFFFFF;" onclick="downloadScriptPdf('walkthroughBlock', this)" ${pdfStat.totalPages ? "" : "disabled"}>📑 walkthrough.pdf（${pdfStat.matchedRows}/${rows.length}・${pdfStat.totalPages}P）</button>` : ""}
+        <button type="button" class="wtb-btn" style="background:#2563EB;border-color:#2563EB;color:#FFFFFF;" onclick="downloadScriptPdf('walkthroughBlock', this)" ${pdfStat.totalPages ? "" : "disabled"} title="${pdfStat.totalPages ? "" : "「5. プレー作図」で作図またはFBD取込すると有効になります"}">📑 walkthrough.pdf${hasPdf ? `（${pdfStat.matchedRows}/${rows.length}・${pdfStat.totalPages}P）` : "（図面なし）"}</button>
         <button type="button" class="wtb-btn" onclick="wtBlockCopyForms(this)">📋 FORM列コピー</button>
       </div>
     </div>
@@ -6896,7 +6868,6 @@ function wtBlockRenderResult() {
             <th>空欄</th>
             <th>PERSONNEL</th>
             <th>FORM</th>
-            ${hasFbd ? "<th>FBD</th>" : ""}
           </tr>
         </thead>
         <tbody>
@@ -6917,7 +6888,6 @@ function wtBlockRenderResult() {
                 <td></td>
                 <td>${escapeHtml(r.personnel)}</td>
                 <td>${formCell}</td>
-                ${hasFbd ? `<td>${r.fbdCards.length ? `<span class="fbd-badge-ok">✓ ${r.fbdCards.length}枚</span>` : '<span class="fbd-badge-miss">なし</span>'}</td>` : ""}
               </tr>`;
           }).join("")}
         </tbody>
@@ -7535,17 +7505,19 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
   // 3. Zones (Box)
   elements.filter(e => e.type === "zone").forEach(el => {
     const col = el.color || "#111827";
-    const fillOp = col === "#111827" ? 0.06 : 0.14;
+    const isFilled = !!el.filled;
+    const zFill = isFilled ? col : "none";
+    const fillOp = isFilled ? (col === "#111827" ? 0.06 : 0.14) : 0;
     if (el.shape === "rect") {
       elSvg("rect", {
         x: el.x - el.rx, y: el.y - el.ry, width: el.rx * 2, height: el.ry * 2,
-        fill: col, "fill-opacity": fillOp, stroke: col, "stroke-width": el.width || 2.5,
+        fill: zFill, "fill-opacity": fillOp, stroke: col, "stroke-width": el.width || 2.5,
         "stroke-dasharray": el.dashed ? "8 5" : "none"
       }, zoneLayer);
     } else {
       elSvg("ellipse", {
         cx: el.x, cy: el.y, rx: el.rx, ry: el.ry,
-        fill: col, "fill-opacity": fillOp, stroke: col, "stroke-width": el.width || 2.5,
+        fill: zFill, "fill-opacity": fillOp, stroke: col, "stroke-width": el.width || 2.5,
         "stroke-dasharray": el.dashed ? "8 5" : "none"
       }, zoneLayer);
     }

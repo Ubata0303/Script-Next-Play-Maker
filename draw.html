@@ -9367,10 +9367,6 @@
       if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
       fbAuth = firebase.auth();
       fbDb = firebase.firestore();
-      // Enable IndexedDB offline persistence so drawings load instantaneously from local cache
-      try {
-        fbDb.enablePersistence({ synchronizeTabs: true }).catch(() => {});
-      } catch {}
       fbAuth.onAuthStateChanged(user => {
         cloudUser = user || null;
         renderCloudModalState();
@@ -9473,46 +9469,91 @@
   }
 
   let initialDeepLinkHandled = false;
+  let workspacesLoading = false;
+  const WS_LIST_CACHE_KEY = 'scoutdraw_ws_list_v1';
+
+  async function applyWorkspacesDocs(docs) {
+    workspacesCache = docs;
+    try {
+      const slim = docs.map(w => ({
+        id: w.id,
+        name: w.name || w.id,
+        createdAt: w.createdAt || 0,
+        updatedAt: w.updatedAt || 0,
+        excel: w.excel ? { playCount: w.excel.playCount || 0, chunkCount: w.excel.chunkCount || 0, fileName: w.excel.fileName || '' } : null
+      }));
+      localStorage.setItem(WS_LIST_CACHE_KEY, JSON.stringify(slim));
+    } catch {}
+
+    if (!initialDeepLinkHandled && workspacesCache.length) {
+      initialDeepLinkHandled = true;
+      const urlP = parseUrlLinkParams();
+      const savedWs = urlP.ws || localStorage.getItem(CLOUD_WS_KEY);
+      const targetWs = workspacesCache.find(w => w.id === savedWs) || workspacesCache[0];
+      if (targetWs) {
+        await selectWorkspaceInModal(targetWs.id);
+        if (urlP.game || urlP.src) {
+          let gName = urlP.game;
+          if (!gName && urlP.src) {
+            gName = urlP.src.replace(/\s*#\s*\d+.*$/, '').trim();
+          }
+          if (gName) {
+            await openWorkspaceGame(targetWs.id, targetWs.name || targetWs.id, gName, urlP.src, urlP.docId);
+          }
+        } else {
+          const lastGame = localStorage.getItem(CLOUD_GAME_KEY);
+          if (lastGame && !activeRoomId) {
+            const games = buildWorkspaceGamesList();
+            if (games.some(g => g.name === lastGame)) {
+              await openWorkspaceGame(targetWs.id, targetWs.name || targetWs.id, lastGame);
+            }
+          }
+        }
+      }
+    } else if (selectedWsId && !workspacesCache.some(w => w.id === selectedWsId)) {
+      selectedWsId = workspacesCache[0] ? workspacesCache[0].id : null;
+      if (selectedWsId) await selectWorkspaceInModal(selectedWsId);
+    }
+
+    renderCloudGameLibrary();
+  }
 
   function subscribeWorkspacesList() {
     if (!fbDb) return;
     if (unsubWorkspaces) unsubWorkspaces();
-    unsubWorkspaces = fbDb.collection('workspaces').orderBy('createdAt', 'asc').onSnapshot(async snap => {
-      workspacesCache = snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
+    workspacesLoading = true;
 
-      if (!initialDeepLinkHandled && workspacesCache.length) {
-        initialDeepLinkHandled = true;
-        const urlP = parseUrlLinkParams();
-        const savedWs = urlP.ws || localStorage.getItem(CLOUD_WS_KEY);
-        const targetWs = workspacesCache.find(w => w.id === savedWs) || workspacesCache[0];
-        if (targetWs) {
-          await selectWorkspaceInModal(targetWs.id);
-          if (urlP.game || urlP.src) {
-            let gName = urlP.game;
-            if (!gName && urlP.src) {
-              gName = urlP.src.replace(/\s*#\s*\d+.*$/, '').trim();
-            }
-            if (gName) {
-              await openWorkspaceGame(targetWs.id, targetWs.name || targetWs.id, gName, urlP.src, urlP.docId);
-            }
-          } else {
-            const lastGame = localStorage.getItem(CLOUD_GAME_KEY);
-            if (lastGame && !activeRoomId) {
-              const games = buildWorkspaceGamesList();
-              if (games.some(g => g.name === lastGame)) {
-                await openWorkspaceGame(targetWs.id, targetWs.name || targetWs.id, lastGame);
-              }
-            }
+    // Instant restore from localStorage cache so modal never appears empty on reload
+    if (!workspacesCache.length) {
+      try {
+        const cachedRaw = localStorage.getItem(WS_LIST_CACHE_KEY);
+        if (cachedRaw) {
+          const cachedList = JSON.parse(cachedRaw);
+          if (Array.isArray(cachedList) && cachedList.length) {
+            applyWorkspacesDocs(cachedList);
           }
         }
-      } else if (selectedWsId && !workspacesCache.some(w => w.id === selectedWsId)) {
-        selectedWsId = workspacesCache[0] ? workspacesCache[0].id : null;
-        if (selectedWsId) await selectWorkspaceInModal(selectedWsId);
-      }
+      } catch {}
+    }
 
-      renderCloudGameLibrary();
+    const q = fbDb.collection('workspaces').orderBy('createdAt', 'asc');
+    // Explicit one-shot fetch in parallel so Safari never stalls waiting for snapshot
+    q.get().then(snap => {
+      workspacesLoading = false;
+      const docs = snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
+      applyWorkspacesDocs(docs);
+    }).catch(err => {
+      console.warn('workspaces get fallback error:', err);
+    });
+
+    unsubWorkspaces = q.onSnapshot(snap => {
+      workspacesLoading = false;
+      const docs = snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
+      applyWorkspacesDocs(docs);
     }, err => {
+      workspacesLoading = false;
       console.warn('workspaces snapshot error:', err);
+      renderCloudGameLibrary();
     });
   }
 
@@ -9734,7 +9775,9 @@
     // Left Pane: Opponent Workspaces
     folderListEl.innerHTML = '';
     if (!workspacesCache.length) {
-      folderListEl.innerHTML = '<div style="font-size:11.5px;color:var(--text-muted);padding:12px;text-align:center;">対戦校がありません</div>';
+      folderListEl.innerHTML = workspacesLoading
+        ? '<div style="font-size:11.5px;color:var(--text-muted);padding:12px;text-align:center;">対戦校を読み込み中...</div>'
+        : '<div style="font-size:11.5px;color:var(--text-muted);padding:12px;text-align:center;">対戦校がありません</div>';
     } else {
       workspacesCache.forEach(ws => {
         const row = document.createElement('div');
@@ -10522,6 +10565,9 @@
 
   function bindCloudEvents() {
     const openGameSelector = () => {
+      if (cloudUser && !workspacesCache.length && fbDb) {
+        subscribeWorkspacesList();
+      }
       renderCloudModalState();
       openModal('cloudModal');
     };
