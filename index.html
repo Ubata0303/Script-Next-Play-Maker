@@ -53,24 +53,26 @@
 
     /* Global Top Navigation Bar */
     .global-nav {
-      height: 56px;
+      min-height: 52px;
       border-bottom: 1px solid var(--card-border);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 16px;
+      flex-wrap: wrap;
+      padding: 6px 14px;
       background: #FFFFFF;
       font-size: 13px;
-      gap: 10px;
+      gap: 8px 12px;
     }
     .nav-left {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       min-width: 0;
+      flex-wrap: wrap;
     }
     .nav-brand {
-      font-size: 15px;
+      font-size: 14.5px;
       font-weight: 800;
       color: #111827;
       letter-spacing: -0.02em;
@@ -80,15 +82,15 @@
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 4px;
-      flex-wrap: nowrap;
+      gap: 2px;
+      flex-wrap: wrap;
     }
     .nav-item {
       color: var(--text-muted);
       text-decoration: none;
       font-weight: 600;
-      font-size: 12.5px;
-      padding: 5px 10px;
+      font-size: 12px;
+      padding: 5px 9px;
       border-radius: 9999px;
       cursor: pointer;
       white-space: nowrap;
@@ -114,20 +116,23 @@
     .nav-right {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-left: auto;
     }
     .btn-nav-import {
       background: #F1F5F9;
       color: #334155;
       border: 1px solid #CBD5E1;
-      border-radius: 9px;
-      padding: 6px 14px;
-      font-size: 13.5px;
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12px;
       font-weight: 700;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
+      white-space: nowrap;
       transition: all 0.15s ease;
     }
     .btn-nav-import:hover {
@@ -1675,20 +1680,20 @@
     .ws-nav-group {
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 4px;
       background: #F8FAFC;
       border: 1px solid #E2E8F0;
-      border-radius: 10px;
-      padding: 4px 8px;
+      border-radius: 8px;
+      padding: 3px 6px;
     }
     .ws-nav-select {
       border: none;
       background: transparent;
-      font-size: 13.5px;
+      font-size: 12.5px;
       font-weight: 700;
       color: #0F172A;
-      padding: 4px 6px;
-      max-width: 185px;
+      padding: 3px 4px;
+      max-width: 150px;
       cursor: pointer;
     }
     .ws-nav-select:focus { outline: none; }
@@ -1697,9 +1702,9 @@
       border: 1px solid #CBD5E1;
       background: #FFFFFF;
       color: #334155;
-      border-radius: 7px;
-      padding: 3px 9px;
-      font-size: 13px;
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 12px;
       font-weight: 700;
       cursor: pointer;
       line-height: 1.4;
@@ -1710,10 +1715,10 @@
     .fb-sync-badge {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      font-size: 12.5px;
+      gap: 4px;
+      font-size: 11.5px;
       font-weight: 700;
-      padding: 5px 11px;
+      padding: 4px 9px;
       border-radius: 9999px;
       background: #ECFDF5;
       color: #047857;
@@ -1739,10 +1744,10 @@
       appearance: none;
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      font-size: 12.5px;
+      gap: 4px;
+      font-size: 11.5px;
       font-weight: 700;
-      padding: 5px 11px;
+      padding: 4px 9px;
       border-radius: 9999px;
       background: #F8FAFC;
       color: #334155;
@@ -1760,10 +1765,10 @@
       border: 1px solid #CBD5E1;
       background: #FFFFFF;
       color: #475569;
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 700;
-      padding: 6px 12px;
-      border-radius: 9px;
+      padding: 5px 10px;
+      border-radius: 8px;
       cursor: pointer;
       white-space: nowrap;
     }
@@ -1985,9 +1990,9 @@
     <div class="nav-links">
       <a class="nav-item active" id="tabImport"><span class="dot"></span>1. インポート</a>
       <a class="nav-item" id="tabReport">2. ライブレポート</a>
-      <a class="nav-item" id="tabWalkthrough">3. Walkthrough用スクリプト</a>
-      <a class="nav-item" id="tabScript">4. 練習用スクリプト</a>
-      <a class="nav-item" id="tabDrawApp" title="お絵描きアプリ（プレー作図）へ移動">5. プレー作図</a>
+      <a class="nav-item" id="tabWalkthrough" title="Walkthrough用スクリプト">3. Walkthrough用</a>
+      <a class="nav-item" id="tabScript" title="練習用スクリプト">4. 練習用</a>
+      <a class="nav-item" id="tabDrawApp" title="お絵描きアプリ（プレー作図）へ移動">5. プレー作図 ↗</a>
     </div>
   </div>
   <div class="nav-right">
@@ -2000,7 +2005,7 @@
     <span id="fbSyncBadge" class="fb-sync-badge offline">☁️ 未接続</span>
     <button type="button" id="fbUsageBadge" class="fb-usage-badge" style="display:none;" title="クリックでFirestore容量の内訳を表示">💾 計測中...</button>
     <button type="button" id="fbAuthBtn" class="fb-auth-btn">ログイン</button>
-    <button class="btn-nav-import" id="btnNavSwitchImport">📂 ファイルを変更</button>
+    <button class="btn-nav-import" id="btnNavSwitchImport">📂 ファイル変更</button>
   </div>
 </nav>
 
