@@ -3898,6 +3898,13 @@
         ? card.titleLine.trim()
         : [card.playNum, card.situation, card.offenseCall, card.defenseCall].filter(Boolean).join(' / ');
       if (titleStr || interactive) {
+        if (interactive) {
+          const hitW = Math.max(260, (titleStr ? titleStr.length * 14 : 260));
+          svgEl('rect', {
+            x: FIELD_LEFT - 6, y: 28, width: hitW, height: 34,
+            fill: 'transparent', 'data-title-edit': '1', style: 'cursor:text;'
+          }, titleLayer);
+        }
         const titleEl = svgEl('text', {
           x: FIELD_LEFT,
           y: 55,
@@ -4217,6 +4224,17 @@
       const isStart = el.align === 'start';
       const lines = String(el.text || '').split('\n');
       const lineH = sz * 1.18;
+      const maxLen = Math.max(1, ...lines.map(l => l.length));
+      const approxW = Math.max(36, maxLen * sz * 0.65 + 14);
+      const approxH = Math.max(22, lines.length * lineH + 8);
+      const hitRx = isStart ? el.x - 6 : el.x - approxW / 2;
+      const hitRy = isStart ? el.y - 4 : el.y - approxH / 2;
+      if (interactive) {
+        svgEl('rect', {
+          x: hitRx, y: hitRy, width: approxW, height: approxH,
+          fill: 'transparent', 'pointer-events': 'all'
+        }, g);
+      }
 
       const t = svgEl('text', {
         x: el.x, y: el.y,
@@ -5096,9 +5114,15 @@
     // 7. Select Tool
     if (activeTool === 'select') {
       e.preventDefault();
+      if ((target.getAttribute && target.getAttribute('data-title-edit') === '1') || pt.y < FIELD_TOP - 4) {
+        dragState = { kind: 'title-click', start: pt, pointerId: e.pointerId };
+        return;
+      }
       const hitGroup = target.closest && target.closest('[data-id]');
       if (hitGroup) {
         const hitId = hitGroup.getAttribute('data-id');
+        const wasAlreadySelected = !e.shiftKey && selectedIds.size === 1 && selectedIds.has(hitId);
+        const selectionChanged = e.shiftKey || !selectedIds.has(hitId);
         if (e.shiftKey) {
           if (selectedIds.has(hitId)) selectedIds.delete(hitId);
           else selectedIds.add(hitId);
@@ -5113,6 +5137,10 @@
         fieldSvg.setPointerCapture(e.pointerId);
         dragState = {
           kind: 'move',
+          hitId,
+          hitEl,
+          wasAlreadySelected,
+          shiftKey: e.shiftKey,
           start: pt,
           orig,
           moveAll: isGroupMove,
@@ -5120,8 +5148,10 @@
           pointerId: e.pointerId,
           pushedUndo: false
         };
-        renderCanvas();
-        syncInspector();
+        if (selectionChanged) {
+          renderCanvas();
+          syncInspector();
+        }
       } else {
         if (!e.shiftKey) selectedIds.clear();
         fieldSvg.setPointerCapture(e.pointerId);
@@ -5372,11 +5402,42 @@
       dragState = null;
       renderCanvas();
       syncInspector();
+    } else if (dragState.kind === 'title-click') {
+      const now = Date.now();
+      const isDbl = lastCanvasTap && lastCanvasTap.id === '__title__' && (now - lastCanvasTap.time) < 480;
+      lastCanvasTap = { id: '__title__', time: now };
+      if (isDbl) {
+        lastCanvasTap = null;
+        const curTitle = (card.titleLine && card.titleLine.trim())
+          ? card.titleLine.trim()
+          : [card.playNum, card.situation, card.offenseCall, card.defenseCall].filter(Boolean).join(' / ');
+        openInlineEditor({ type: 'cardTitle', text: curTitle }, e.clientX, e.clientY);
+      }
+      dragState = null;
+      return;
     } else if (dragState.kind === 'move' || dragState.kind === 'line-vertex' || dragState.kind === 'line-cp' || dragState.kind === 'zone-resize') {
-      if (dragState.moveAll) updateModeHint();
+      const wasClick = dragState.kind === 'move' && !dragState.pushedUndo;
+      const wasMoveAll = dragState.moveAll;
+      const clickedEl = dragState.hitEl;
+      const wasAlreadySelected = dragState.wasAlreadySelected;
+      const shiftKey = dragState.shiftKey;
+      try { fieldSvg.releasePointerCapture(e.pointerId); } catch {}
+      dragState = null;
+      if (wasClick) {
+        const now = Date.now();
+        const isDbl = clickedEl && lastCanvasTap && lastCanvasTap.id === clickedEl.id && (now - lastCanvasTap.time) < 480;
+        lastCanvasTap = clickedEl ? { id: clickedEl.id, time: now } : null;
+        if (!shiftKey && clickedEl && (clickedEl.type === 'text' ? (wasAlreadySelected || isDbl) : isDbl) && (clickedEl.type === 'text' || clickedEl.type === 'player' || clickedEl.type === 'zone')) {
+          lastCanvasTap = null;
+          openInlineEditor(clickedEl, e.clientX, e.clientY);
+        }
+        return;
+      }
+      if (wasMoveAll) updateModeHint();
       saveToStorage();
       renderCanvas();
       syncInspector();
+      return;
     }
 
     try { fieldSvg.releasePointerCapture(e.pointerId); } catch {}
@@ -5544,7 +5605,7 @@
       const tbW = tbRect.width || 320;
       const tbH = tbRect.height || 34;
       const tbLeft = clamp(left, 8, Math.max(8, window.innerWidth - tbW - 8));
-      const tbTop = (top - tbH - 8 >= 8) ? (top - tbH - 8) : Math.min(window.innerHeight - tbH - 8, top + h + 8);
+      const tbTop = (top - tbH - 14 >= 8) ? (top - tbH - 14) : Math.min(window.innerHeight - tbH - 8, top + h + 14);
       inlineToolbar.style.left = tbLeft.toFixed(1) + 'px';
       inlineToolbar.style.top = tbTop.toFixed(1) + 'px';
     } else {
@@ -5559,8 +5620,14 @@
     }
   }
 
+  let lastCanvasTap = null;
+
   function openInlineEditor(el, clientX, clientY) {
-    if (inlineTarget) closeInlineEditor(true);
+    if (inlineTarget) {
+      if (el && inlineTarget.id && el.id === inlineTarget.id) return;
+      if (el && el.type === 'cardTitle' && inlineTarget.type === 'cardTitle') return;
+      closeInlineEditor(true);
+    }
     inlineTarget = el;
     const rawVal = (el.type === 'text' || el.type === 'cardTitle') ? (el.text || '') : (el.label || '');
     inlineBox.value = rawVal;
@@ -5616,7 +5683,14 @@
     }
 
     inlineBox.focus();
-    inlineBox.select();
+    if (!isText && !isTitle) {
+      inlineBox.select();
+    } else if (rawVal === 'TEXT' || !rawVal) {
+      inlineBox.select();
+    } else {
+      const len = inlineBox.value.length;
+      try { inlineBox.setSelectionRange(len, len); } catch {}
+    }
   }
 
   function closeInlineEditor(commit) {
@@ -5665,7 +5739,16 @@
       inlineBox.style.height = Math.max(32, inlineBox.scrollHeight + 4) + 'px';
     }
   });
+  let inlineComposing = false;
+  let inlineJustEndedComp = 0;
+  inlineBox.addEventListener('compositionstart', () => { inlineComposing = true; });
+  inlineBox.addEventListener('compositionend', () => {
+    inlineComposing = false;
+    inlineJustEndedComp = Date.now();
+    if (inlineAnchor && inlineAnchor.mode === 'wysiwyg') positionInlineWysiwyg();
+  });
   inlineBox.addEventListener('keydown', e => {
+    if (e.isComposing || inlineComposing || e.keyCode === 229 || (Date.now() - inlineJustEndedComp < 60)) return;
     if (e.key === 'Enter') {
       if (e.shiftKey && inlineTarget && inlineTarget.type === 'text') return;
       e.preventDefault();
