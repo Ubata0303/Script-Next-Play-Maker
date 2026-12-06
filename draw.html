@@ -2255,6 +2255,10 @@
               <option value="solid" selected>実線</option>
               <option value="dashed">点線</option>
             </select>
+            <select class="field-input" id="selZoneFill" style="height:28px;">
+              <option value="none" selected>塗りなし</option>
+              <option value="tinted">色つき</option>
+            </select>
           </div>
           <div class="insp-group" id="propLineEndGroup" style="display:none;">
             <span class="insp-label">先端:</span>
@@ -3051,6 +3055,7 @@
   let activeStrokeWidth = 2.82;
   let activeBoxShape = 'rect';   // 'rect' | 'ellipse' (default: solid rectangle)
   let activeBoxDashed = false;   // false (solid) | true (dashed)
+  let activeBoxFill = false;     // false (no fill) | true (tinted fill)
   let selectedIds = new Set();
   let showHeader = true;
 
@@ -3928,11 +3933,13 @@
       const strokeCol = forceBw ? '#111827' : (el.color || '#111827');
       const isRectZone = el.shape === 'rect';
       const zStrokeW = el.width || 2.5;
-      const zFillOpacity = forceBw ? 0.06 : (strokeCol === '#111827' ? 0.06 : 0.14);
+      const isFilled = !!el.filled;
+      const zFill = isFilled ? strokeCol : 'transparent';
+      const zFillOpacity = isFilled ? (forceBw ? 0.08 : (strokeCol === '#111827' ? 0.06 : 0.14)) : 0;
       if (isRectZone) {
         svgEl('rect', {
           x: el.x - el.rx, y: el.y - el.ry, width: el.rx * 2, height: el.ry * 2,
-          fill: strokeCol,
+          fill: zFill,
           'fill-opacity': zFillOpacity,
           stroke: strokeCol,
           'stroke-width': zStrokeW,
@@ -3941,7 +3948,7 @@
       } else {
         svgEl('ellipse', {
           cx: el.x, cy: el.y, rx: el.rx, ry: el.ry,
-          fill: strokeCol,
+          fill: zFill,
           'fill-opacity': zFillOpacity,
           stroke: strokeCol,
           'stroke-width': zStrokeW,
@@ -4224,18 +4231,6 @@
       const isStart = el.align === 'start';
       const lines = String(el.text || '').split('\n');
       const lineH = sz * 1.18;
-      const calcUnits = s => [...s].reduce((acc, ch) => acc + (/[\u0000-\u00ff]/.test(ch) ? 0.58 : 1.02), 0);
-      const maxUnits = Math.max(1, ...lines.map(calcUnits));
-      const approxW = Math.max(36, maxUnits * sz + 14);
-      const approxH = Math.max(22, lines.length * lineH + 8);
-      const hitRx = isStart ? el.x - 6 : el.x - approxW / 2;
-      const hitRy = isStart ? el.y - 4 : el.y - approxH / 2;
-      if (interactive) {
-        svgEl('rect', {
-          x: hitRx, y: hitRy, width: approxW, height: approxH,
-          fill: 'transparent', 'pointer-events': 'all'
-        }, g);
-      }
 
       const t = svgEl('text', {
         x: el.x, y: el.y,
@@ -4259,16 +4254,38 @@
         });
       }
 
-      if (interactive && selectedIds.has(el.id)) {
-        const selW = Math.max(28, maxUnits * sz + 10);
-        const selH = lines.length * lineH + 4;
-        const rx = isStart ? el.x - 4 : el.x - selW / 2;
-        const ry = isStart ? el.y - 2 : el.y - selH / 2;
-        svgEl('rect', {
-          x: rx, y: ry, width: selW, height: selH, rx: 3,
-          fill: 'rgba(59,130,246,0.05)', stroke: '#3b82f6', 'stroke-width': 1.6,
-          'pointer-events': 'none'
-        }, uiLayer);
+      if (interactive) {
+        let bx, by, bw, bh;
+        try {
+          const bb = t.getBBox();
+          if (bb && bb.width > 0 && bb.height > 0) {
+            bx = bb.x; by = bb.y; bw = bb.width; bh = bb.height;
+          }
+        } catch {}
+        if (bw === undefined) {
+          const calcUnits = s => [...s].reduce((acc, ch) => acc + (/[\u0000-\u00ff]/.test(ch) ? 0.58 : 1.02), 0);
+          const maxUnits = Math.max(1, ...lines.map(calcUnits));
+          bw = Math.max(24, maxUnits * sz);
+          bh = lines.length * lineH;
+          bx = isStart ? el.x : el.x - bw / 2;
+          by = isStart ? el.y : el.y - bh / 2;
+        }
+        const hitRect = document.createElementNS(SVG_NS, 'rect');
+        hitRect.setAttribute('x', bx - 6);
+        hitRect.setAttribute('y', by - 4);
+        hitRect.setAttribute('width', bw + 12);
+        hitRect.setAttribute('height', bh + 8);
+        hitRect.setAttribute('fill', 'transparent');
+        hitRect.setAttribute('pointer-events', 'all');
+        g.insertBefore(hitRect, t);
+
+        if (selectedIds.has(el.id)) {
+          svgEl('rect', {
+            x: bx - 4, y: by - 2, width: bw + 8, height: bh + 4, rx: 3,
+            fill: 'rgba(59,130,246,0.05)', stroke: '#3b82f6', 'stroke-width': 1.6,
+            'pointer-events': 'none'
+          }, uiLayer);
+        }
       }
     }
 
@@ -5060,7 +5077,7 @@
           id: uid(), type: 'zone', side: nearP.side,
           shape: activeBoxShape,
           x: pt.x, y: pt.y, rx: 66, ry: 38,
-          label: '', color: zCol, width: activeStrokeWidth, dashed: activeBoxDashed
+          label: '', color: zCol, width: activeStrokeWidth, dashed: activeBoxDashed, filled: activeBoxFill
         };
         card.elements.push(dropLine, zoneEl);
         selectedIds = new Set([zoneEl.id]);
@@ -5069,7 +5086,7 @@
         const newEl = {
           id: uid(), type: 'zone', shape: activeBoxShape,
           x: pt.x, y: pt.y, rx: 10, ry: 10,
-          label: '', color: zCol, width: activeStrokeWidth, dashed: activeBoxDashed
+          label: '', color: zCol, width: activeStrokeWidth, dashed: activeBoxDashed, filled: activeBoxFill
         };
         card.elements.push(newEl);
         selectedIds = new Set([newEl.id]);
@@ -6710,8 +6727,10 @@
         if (btnDel) btnDel.style.display = 'none';
         const zShp = document.getElementById('selZoneShape');
         const zSty = document.getElementById('selZoneStyle');
+        const zFil = document.getElementById('selZoneFill');
         if (zShp) zShp.value = activeBoxShape;
         if (zSty) zSty.value = activeBoxDashed ? 'dashed' : 'solid';
+        if (zFil) zFil.value = activeBoxFill ? 'tinted' : 'none';
       } else {
         ctrl.style.display = 'none';
       }
@@ -6751,8 +6770,10 @@
       document.getElementById('inpSelLabel').value = first.label || '';
       const zShp = document.getElementById('selZoneShape');
       const zSty = document.getElementById('selZoneStyle');
+      const zFil = document.getElementById('selZoneFill');
       if (zShp) zShp.value = first.shape === 'rect' ? 'rect' : 'ellipse';
       if (zSty) zSty.value = first.dashed ? 'dashed' : 'solid';
+      if (zFil) zFil.value = first.filled ? 'tinted' : 'none';
     } else if (isLine) {
       document.getElementById('selLineEnd').value = first.end || 'arrow';
       const dashSel = document.getElementById('selLineDash');
@@ -8606,6 +8627,16 @@
       if (targets.length) {
         pushUndo();
         targets.forEach(el => { el.dashed = activeBoxDashed; });
+        saveToStorage();
+        renderCanvas();
+      }
+    });
+    document.getElementById('selZoneFill')?.addEventListener('change', e => {
+      activeBoxFill = e.target.value === 'tinted';
+      const targets = getCard().elements.filter(el => selectedIds.has(el.id) && el.type === 'zone');
+      if (targets.length) {
+        pushUndo();
+        targets.forEach(el => { el.filled = activeBoxFill; });
         saveToStorage();
         renderCanvas();
       }
