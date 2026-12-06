@@ -9772,28 +9772,114 @@
     let totalPlays = 0;
     const errors = [];
 
+    const TEAM_ALIAS_TABLE = [
+      { id: 'Kindai',   aliases: ['Kindai', 'Big Blue', 'Kinki', '近大', '近畿大', '近畿大学'] },
+      { id: 'Kandai',   aliases: ['Kandai', 'Kansai', 'Kaisers', '関大', '関西大', '関西大学'] },
+      { id: 'Rits',     aliases: ['Rits', 'Panthers', 'Ritsumei', 'Ritsumeikan', '立命', '立命館', '立命館大学'] },
+      { id: 'KG',       aliases: ['KG', 'Fighters', 'Kwansei Gakuin', 'Kwansei', 'Kangaku', '関学', '関西学院', '関西学院大学'] },
+      { id: 'Kyodai',   aliases: ['Kyodai', 'Gang Stars', 'Gangsters', 'Kyoto', '京大', '京都大', '京都大学'] },
+      { id: 'Kobe',     aliases: ['Kobe', 'Ravens', '神戸', '神大', '神戸大', '神戸大学'] },
+      { id: 'Doshisha', aliases: ['Doshisha', 'Dosisha', 'Doshisya', 'Dosisya', 'Wild Rover', '同志社', '同大', '同志社大学'] },
+      { id: 'Konan',    aliases: ['Konan', 'Red Gang', '甲南', '甲南大', '甲南大学'] },
+      { id: 'Waseda',   aliases: ['Waseda', 'Big Bears', '早稲田', '早大', '早稲田大学'] },
+      { id: 'Meiji',    aliases: ['Meiji', 'Griffins', 'Meidai', '明治', '明治大', '明大', '明治大学'] },
+      { id: 'Hosei',    aliases: ['Hosei', 'Housei', 'Orange', 'Houdai', '法政', '法政大', '法大', '法政大学'] },
+      { id: 'Rikkyo',   aliases: ['Rikkyo', 'Rikyo', 'Rikkyou', 'Rushers', '立教', '立教大', '立大', '立教大学'] },
+      { id: 'Chuo',     aliases: ['Chuo', 'Chuou', 'Raccoons', 'Chudai', '中央', '中央大', '中大', '中央大学'] }
+    ];
+    const resolveTeamAlias = raw => {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      const low = s.toLowerCase();
+      // Check longer aliases first to avoid partial matches (e.g. Kwansei Gakuin before Kwansei, 関西学院 before 関西)
+      const pairs = [];
+      TEAM_ALIAS_TABLE.forEach(t => t.aliases.forEach(a => pairs.push({ id: t.id, a, lowA: a.toLowerCase() })));
+      pairs.sort((x, y) => y.a.length - x.a.length);
+      for (const { id, lowA } of pairs) {
+        if (/^[a-z0-9\s]+$/i.test(lowA)) {
+          const esc = lowA.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          if (new RegExp(`(^|[^a-z0-9])${esc}([^a-z0-9]|$)`, 'i').test(low)) return id;
+        } else {
+          if (low.includes(lowA)) return id;
+        }
+      }
+      return '';
+    };
+    const extractOpponentCanonical = str => {
+      const s = String(str || '');
+      const vsM = s.match(/vs\s+([^/#._\-\n]+?)(?:\s*#|\s*\/|$)/i);
+      if (vsM) {
+        const hit = resolveTeamAlias(vsM[1]);
+        if (hit) return hit;
+      }
+      return resolveTeamAlias(s);
+    };
+
+    const excelGameNames = Array.from(new Set(
+      wsExcelPlays
+        .filter(r => !r.odk || String(r.odk).toUpperCase() === 'O')
+        .map(r => String(r.game || r.opp_team || '').trim())
+        .filter(Boolean)
+    ));
+    const resolveTargetGameName = (fileName, cards) => {
+      const base = fileName.replace(/\.(fbd|txt|zip)$/i, '').trim();
+      const dateM = base.match(/(\d{6})/);
+      const fileOpp = extractOpponentCanonical(base);
+      let titleDate = '';
+      let titleOpp = '';
+      let rawTitleGame = '';
+      for (const c of cards) {
+        const m = String(c.titleLine || '').match(/(\d{6})\s+vs\s+([^/#]+?)\s*#\s*\d+/i);
+        if (m) {
+          titleDate = m[1];
+          titleOpp = resolveTeamAlias(m[2]);
+          rawTitleGame = `${m[1]} vs ${titleOpp || m[2].trim()}`;
+          break;
+        }
+      }
+      const dStr = (dateM && dateM[1]) || titleDate;
+      const oppId = fileOpp || titleOpp;
+
+      // 1. Match both Date + Canonical Opponent ID against Excel games
+      if (dStr && oppId) {
+        const both = excelGameNames.find(gn => gn.includes(dStr) && extractOpponentCanonical(gn) === oppId);
+        if (both) return both;
+      }
+      // 2. Match Date if unique in Excel
+      if (dStr) {
+        const byDate = excelGameNames.filter(gn => gn.includes(dStr));
+        if (byDate.length === 1) return byDate[0];
+      }
+      // 3. Fallback to canonical "YYMMDD vs OppID" or raw title
+      if (dStr && oppId) return `${dStr} vs ${oppId}`;
+      if (rawTitleGame) {
+        const exact = excelGameNames.find(gn => gn.toLowerCase() === rawTitleGame.toLowerCase());
+        return exact || rawTitleGame;
+      }
+      return base || 'FBD試合';
+    };
+
     for (let fIdx = 0; fIdx < files.length; fIdx++) {
       const file = files[fIdx];
       const fallbackGame = file.name.replace(/\.(fbd|txt|zip)$/i, '').trim() || `FBD試合 ${fIdx + 1}`;
       if (statusEl) statusEl.textContent = `FBD取込中 (${fIdx + 1}/${files.length}): ${fallbackGame}...`;
       try {
         const cards = await parseFbdFileToCards(file);
+        const resolvedGame = resolveTargetGameName(file.name, cards);
         const pageCounter = new Map();
         for (let i = 0; i < cards.length; i += 350) {
           const batch = fbDb.batch();
           cards.slice(i, i + 350).forEach((card, j) => {
             const clean = stripCardForCloud(card);
-            // Extract "YYMMDD vs Opp #No" from titleLine if present so it auto-matches Scout Workflow Excel!
-            const m = String(clean.titleLine || '').match(/(\d{6}\s+vs\s+[^/#]+?)\s*#\s*(\d+)/i);
-            const gName = m ? m[1].trim() : fallbackGame;
-            const pNum = m ? `#${m[2]}` : (clean.playNum || `#${i + j + 1}`);
-            const src = `${gName} ${pNum}`;
+            const m = String(clean.titleLine || '').match(/#\s*(\d+)/);
+            const pNum = m ? `#${m[1]}` : (clean.playNum || `#${i + j + 1}`);
+            const src = `${resolvedGame} ${pNum}`;
             const nk = normalizeDrawingKey(src);
             const pageIdx = (pageCounter.get(nk) || 0) + 1;
             pageCounter.set(nk, pageIdx);
             const docId = makeDrawingDocId(src, pageIdx);
             clean.id = docId;
-            clean.game = gName;
+            clean.game = resolvedGame;
             clean.playNum = pNum;
             clean.pageIdx = pageIdx;
             clean.src = src;
