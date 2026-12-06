@@ -6557,12 +6557,14 @@
   /* ========================================================================
      PLAYMAKER PRO (.fbd / Playbook_5.0) NATIVE IMPORTER
   ======================================================================== */
-  function parseFbdColor(code, isPlayer = false) {
+  function parseFbdColor(code, usePaletteIndex = false) {
     const c = Number(code);
-    if (isPlayer) {
+    if (usePaletteIndex) {
+      // PlayMaker Pro palette index used by Players (OC/DC) and Text (CS): 1=Black, 3=Red, 4=Blue, 5=Green, 6=Orange
       if (c === 3 || c === 2) return '#dc2626';
       if (c === 4) return '#2563eb';
       if (c === 5) return '#16a34a';
+      if (c === 6) return '#ea580c';
       return '#111827';
     }
     if (c === 2) return '#dc2626';
@@ -6907,7 +6909,7 @@
             y,
             align: 'start',
             text: txt,
-            color: parseFbdColor(t.colorCode, false),
+            color: parseFbdColor(t.colorCode, true),
             size: clamp(exactSize, 10, 48),
             bold: true
           });
