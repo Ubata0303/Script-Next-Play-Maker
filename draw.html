@@ -4317,7 +4317,7 @@
             'stroke-linecap': isSharpZigzag ? 'butt' : 'round',
             'stroke-linejoin': isSharpZigzag ? 'miter' : 'round',
             'stroke-miterlimit': 4,
-            'stroke-dasharray': el.style === 'dashed' ? `${w * 2.8} ${w * 2.4}` : 'none'
+            'stroke-dasharray': (el.style === 'dashed' || segStyles.every(s => s === 'dashed')) ? `${w * 2.8} ${w * 2.4}` : 'none'
           }, g);
         }
 
@@ -4964,13 +4964,21 @@
   }
 
   // Finish Plan A route (drops the unclicked trailing cursor preview and commits all clicked segments!)
-  function finishLineDraft(keepCurrentPoint = false) {
+  function finishLineDraft(keepCurrentPoint = false, allowKeepIfEmpty = false) {
     if (!lineDraft) return;
     const el = lineDraft.el;
-    if (!keepCurrentPoint) {
-      el.points.pop(); // remove live preview point
-    }
     const minNeeded = lineDraft.isExtend ? lineDraft.origLen + 1 : 2;
+    if (!keepCurrentPoint) {
+      if (allowKeepIfEmpty && el.points.length === minNeeded) {
+        const a = el.points[el.points.length - 2];
+        const b = el.points[el.points.length - 1];
+        if (!a || !b || Math.hypot(b.x - a.x, b.y - a.y) < 14) {
+          el.points.pop();
+        }
+      } else {
+        el.points.pop(); // remove live preview point
+      }
+    }
     if (el.points.length < minNeeded) {
       // Nothing confirmed yet -> cancel cleanly
       if (lineDraft.isExtend) {
@@ -5205,7 +5213,7 @@
       if (lineDraft) {
         e.preventDefault();
         suppressNextContextMenu = true;
-        finishLineDraft();
+        finishLineDraft(false, true);
       }
       return;
     }
@@ -9609,7 +9617,7 @@
         else { setTool('select'); selectedIds.clear(); renderCanvas(); syncInspector(); }
       } else if (lineDraft && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault();
-        finishLineDraft();
+        finishLineDraft(false, true);
       } else if (lineDraft && e.key === 'Backspace') {
         e.preventDefault();
         undoLastDraftPoint();
