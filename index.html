@@ -2637,6 +2637,7 @@ async function parseExcelFileToPlays(file) {
   const wb = XLSX.read(data, { type: "array" });
   const sheet = wb.Sheets[wb.SheetNames[0]];
   const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+  const fmtRows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: false });
   if (!rows.length) {
     alert(`「${file.name}」のシートにデータが存在しません。`);
     return null;
@@ -2647,15 +2648,23 @@ async function parseExcelFileToPlays(file) {
   const cleanName = file.name.replace(/\.[^.]+$/, "");
 
   rows.slice(1).forEach((r, idx) => {
+    const fr = fmtRows[idx + 1] || [];
     if (r.every(v => v === "" || v == null)) return;
     const d = {};
     for (const col in EXCEL_MAP) {
       let v = "";
+      let fv = "";
       if (head.includes(col)) {
-        v = r[head.indexOf(col)];
+        const ci = head.indexOf(col);
+        v = r[ci];
+        fv = fr[ci];
       } else if (col === "OPP TEAM") {
         const oppIdx = head.findIndex(h => h === "OPP" || h === "OPPONENT" || h === "OPP TEAM" || h === "OPP_TEAM");
-        if (oppIdx >= 0) v = r[oppIdx];
+        if (oppIdx >= 0) { v = r[oppIdx]; fv = fr[oppIdx]; }
+      }
+      if (col === "PERSONNEL") {
+        const rawStr = String(fv != null && fv !== "" ? fv : (v != null ? v : "")).trim();
+        v = /^\d$/.test(rawStr) ? ("0" + rawStr) : rawStr;
       }
       if (typeof v === "string") v = v.trim();
       if (v == null) v = "";
@@ -3027,7 +3036,8 @@ function setupDataset(json) {
     const gain = typeof p.gain === "number" ? p.gain : (Number(p.gain || p["GN/LS"]) || 0);
 
     const form = String(p.form || p["OFF FORM"] || "UNKNOWN").trim();
-    const personnel = String(p.personnel || "").trim();
+    const rawPer = String(p.personnel || "").trim();
+    const personnel = /^\d$/.test(rawPer) ? ("0" + rawPer) : rawPer;
     const isHeavy = /^(12|21|22|13|20)/.test(personnel) || /TE|DOUBLE|I FORM|PRO|WING/i.test(form);
 
     return {

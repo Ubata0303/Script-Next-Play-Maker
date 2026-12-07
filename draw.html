@@ -821,14 +821,15 @@
   }
   .mode-hint.visible { display: flex; }
 
-  /* Bottom Inspector Bar */
+  /* Bottom Inspector Bar (reserve 2-row height from start so canvas size never shifts) */
   .inspector-bar {
-    min-height: 48px;
+    min-height: 78px;
     background: var(--surface);
     border-top: 1px solid var(--border);
     padding: 6px 12px;
     display: flex;
     flex-direction: column;
+    justify-content: flex-start;
     gap: 6px;
     flex-shrink: 0;
   }
@@ -838,18 +839,26 @@
     flex-wrap: wrap;
     gap: 8px 10px;
     width: 100%;
+    min-height: 28px;
   }
   .inspector-quick-row {
-    display: none;
+    display: flex;
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
     align-items: center;
     flex-wrap: wrap;
     gap: 5px;
     width: 100%;
-    padding-top: 6px;
-    border-top: 1px solid rgba(59, 75, 99, 0.55);
+    min-height: 28px;
+    padding-top: 5px;
+    border-top: 1px solid rgba(59, 75, 99, 0.2);
   }
   .inspector-quick-row.visible {
-    display: flex;
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+    border-top-color: rgba(59, 75, 99, 0.55);
   }
   #selectionControls {
     display: none;
@@ -2383,7 +2392,7 @@
       <div class="form-row">
         <label>オプション</label>
         <label style="display:flex;align-items:center;gap:6px;color:var(--text);cursor:pointer;">
-          <input type="checkbox" id="chkPrintHeader" checked> PLAY#・フォーメーション・カバレッジヘッダーを印刷
+          <input type="checkbox" id="chkPrintHeader"> PLAY#・フォーメーション・カバレッジヘッダーを印刷
         </label>
         <label style="display:flex;align-items:center;gap:6px;color:var(--text);cursor:pointer;">
           <input type="checkbox" id="chkPrintMemo" checked> 伝達メモ欄を印刷（入力がある場合）
@@ -3064,10 +3073,24 @@
   let activeBoxDashed = false;   // false (solid) | true (dashed)
   let activeBoxFill = false;     // false (no fill) | true (tinted fill)
   let selectedIds = new Set();
-  let showHeader = true;
+  let showHeader = false;
 
   // Pointer interaction state
   let dragState = null;
+  let alignGuideY = null;
+  function normalizeTitleLinePersonnel(str) {
+    if (!str || typeof str !== 'string') return str || '';
+    const parts = str.split(' / ');
+    if (parts.length >= 5) {
+      for (let i = 1; i < parts.length - 1; i++) {
+        if (/^(L|R|M|LM|RM|ML|MR)$/i.test(parts[i].trim()) && /^\d$/.test(parts[i + 1].trim())) {
+          parts[i + 1] = '0' + parts[i + 1].trim();
+          break;
+        }
+      }
+    }
+    return parts.join(' / ');
+  }
   let lineDraft = null; // Active 2-click line draft: { el, ptIdx, startPt, prevSegStart, isCurvedSeg, isExtend, downPt, downTime, dragged }
   let pendingExcelRows = null;
   let slideIdx = 0;
@@ -3851,6 +3874,14 @@
         drawNumberBox(NUM_X_R, y - 18.0);
         drawYardDigit(NUM_X_R, y + tensOffY, tens, true);
       }
+
+      // Red Zone mode: 20yd line at step -1 (same font and size as Normal mode; numbers increase away from End Zone)
+      if (isRedZone && step === -1) {
+        drawYardDigit(NUM_X_L, y - 18.0, 2, false);
+        drawNumberBox(NUM_X_L, y + 18.0);
+        drawNumberBox(NUM_X_R, y - 18.0);
+        drawYardDigit(NUM_X_R, y + 18.0, 2, true);
+      }
     }
 
     // Red Zone specific field markings (exact PlayMaker Pro PDF vector coordinates)
@@ -3877,6 +3908,10 @@
         [943.25, 457.39], [937.61, 457.39], [937.61, 451.75], [920.67, 451.75], [920.67, 457.39]
       ]);
       drawSvgPoly([[917.14, 401.66], [925.61, 401.66], [921.38, 384.72]]);
+
+      // Directional triangles for "20" pointing to End Zone (spaced clearly above "2" / "0")
+      drawSvgPoly([[270.86, 576.67], [262.39, 576.67], [266.62, 559.73]]);
+      drawSvgPoly([[917.14, 576.67], [925.61, 576.67], [921.38, 559.73]]);
     }
 
     // Bold black outer field frame border (exact PDF 2pt = 2.82px)
@@ -3925,22 +3960,69 @@
     // 0. Top A4 Title Line (aligned to FIELD_LEFT, matching PlayMaker Pro PDF)
     const showTitleOnSheet = opts.showTitle !== undefined ? opts.showTitle : true;
     if (showTitleOnSheet) {
-      const titleStr = (card.titleLine && card.titleLine.trim())
+      const rawTitleStr = (card.titleLine && card.titleLine.trim())
         ? card.titleLine.trim()
         : [card.playNum, card.situation, card.offenseCall, card.defenseCall].filter(Boolean).join(' / ');
+      const titleStr = normalizeTitleLinePersonnel(rawTitleStr);
       if (titleStr || interactive) {
+        const layout = (function () {
+          const maxW = FIELD_W - 4;
+          const baseSize = 21.5;
+          const minSingleSize = 14.5;
+          if (!titleStr) return { lines: ['（ダブルクリックでタイトル入力）'], fontSize: baseSize };
+          const measure = (str, fs) => {
+            if (!window._titleMeasureCtx) {
+              const c = document.createElement('canvas');
+              window._titleMeasureCtx = c.getContext('2d');
+            }
+            window._titleMeasureCtx.font = `800 ${fs}px Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif`;
+            return window._titleMeasureCtx.measureText(str).width;
+          };
+          const w0 = measure(titleStr, baseSize);
+          if (w0 <= maxW) return { lines: [titleStr], fontSize: baseSize };
+          let shrunk = Math.floor((baseSize * (maxW / w0)) * 10) / 10;
+          while (shrunk > minSingleSize && measure(titleStr, shrunk) > maxW) {
+            shrunk = Math.round((shrunk - 0.3) * 10) / 10;
+          }
+          if (shrunk >= minSingleSize && measure(titleStr, shrunk) <= maxW) {
+            return { lines: [titleStr], fontSize: shrunk };
+          }
+          let wrapSize = 15.5;
+          const mid = Math.floor(titleStr.length / 2);
+          let splitIdx = -1;
+          let bestDist = Infinity;
+          for (let i = 1; i < titleStr.length - 1; i++) {
+            if (titleStr[i] === ' ' || titleStr[i] === '/') {
+              const idx = titleStr[i] === '/' ? i + 1 : i;
+              const d = Math.abs(idx - mid);
+              if (d < bestDist) { bestDist = d; splitIdx = idx; }
+            }
+          }
+          const l1 = (splitIdx > 0 ? titleStr.slice(0, splitIdx) : titleStr.slice(0, mid)).trim();
+          const l2 = (splitIdx > 0 ? titleStr.slice(splitIdx) : titleStr.slice(mid)).trim();
+          const lines = [l1, l2].filter(Boolean);
+          const maxLw = Math.max(...lines.map(l => measure(l, wrapSize)));
+          if (maxLw > maxW) {
+            wrapSize = Math.max(10, Math.floor((wrapSize * (maxW / maxLw)) * 10) / 10);
+            while (wrapSize > 10 && Math.max(...lines.map(l => measure(l, wrapSize))) > maxW) {
+              wrapSize = Math.round((wrapSize - 0.3) * 10) / 10;
+            }
+          }
+          return { lines, fontSize: wrapSize };
+        })();
+
         if (interactive) {
-          const hitW = Math.max(260, (titleStr ? titleStr.length * 14 : 260));
           svgEl('rect', {
-            x: FIELD_LEFT - 6, y: 28, width: hitW, height: 34,
+            x: FIELD_LEFT - 6, y: 18, width: FIELD_W + 12, height: 48,
             fill: 'transparent', 'data-title-edit': '1', style: 'cursor:text;'
           }, titleLayer);
         }
+        const isTwoLines = layout.lines.length > 1;
         const titleEl = svgEl('text', {
           x: FIELD_LEFT,
-          y: 55,
+          y: isTwoLines ? 36 : 55,
           fill: titleStr ? '#000000' : '#94a3b8',
-          'font-size': 21.5,
+          'font-size': layout.fontSize,
           'font-weight': 800,
           'font-family': 'Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif',
           'text-anchor': 'start',
@@ -3948,7 +4030,14 @@
           'data-title-edit': interactive ? '1' : null,
           style: interactive ? 'cursor:text;' : ''
         }, titleLayer);
-        titleEl.textContent = titleStr || '（ダブルクリックでタイトル入力）';
+        if (isTwoLines) {
+          layout.lines.forEach((ln, idx) => {
+            const ts = svgEl('tspan', { x: FIELD_LEFT, dy: idx === 0 ? 0 : Math.round(layout.fontSize * 1.25) }, titleEl);
+            ts.textContent = ln;
+          });
+        } else {
+          titleEl.textContent = layout.lines[0];
+        }
       }
     }
 
@@ -4408,6 +4497,16 @@
       }
     }
 
+    // 5.2 Horizontal alignment guide line while dragging a player icon
+    if (interactive && alignGuideY != null) {
+      svgEl('line', {
+        x1: FIELD_LEFT, y1: alignGuideY.toFixed(2),
+        x2: FIELD_RIGHT, y2: alignGuideY.toFixed(2),
+        stroke: '#0ea5e9', 'stroke-width': 1.2, 'stroke-dasharray': '5 4',
+        opacity: '0.85', 'pointer-events': 'none'
+      }, uiLayer);
+    }
+
     // 5.5 Multi-selection group bounding box (drag anywhere inside to move the whole selection)
     if (interactive && activeTool === 'select' && selectedIds.size >= 2 && (!dragState || dragState.kind !== 'marquee')) {
       const selEls = card.elements.filter(el => selectedIds.has(el.id));
@@ -4515,6 +4614,18 @@
       if (el.type !== 'player') continue;
       const d = Math.hypot(el.x - pt.x, el.y - pt.y);
       if (d < bestD) { bestD = d; best = el; }
+    }
+    return best;
+  }
+
+  function findDirectHitPlayer(pt) {
+    const card = getCard();
+    let best = null, bestD = Infinity;
+    for (const el of card.elements) {
+      if (el.type !== 'player') continue;
+      const hitR = el.shape === 'text' ? 14 : (el.size || OFF_ICON_R) + 2;
+      const d = Math.hypot(el.x - pt.x, el.y - pt.y);
+      if (d <= hitR && d < bestD) { bestD = d; best = el; }
     }
     return best;
   }
@@ -4726,7 +4837,7 @@
     }
 
     // Man-to-Man dashed line auto-finishes when clicking a target player!
-    const nearEnd = findNearbyPlayer(pt, 30);
+    const nearEnd = findDirectHitPlayer(pt);
     if (el.style === 'dashed' && nearEnd && nearEnd.id !== el.anchorStartId) {
       lockedPt.x = nearEnd.x;
       lockedPt.y = nearEnd.y;
@@ -4784,7 +4895,7 @@
 
     // Snap final confirmed tip to a player if directly on one
     const lastPt = el.points[el.points.length - 1];
-    const nearEnd = findNearbyPlayer(lastPt, 28);
+    const nearEnd = findDirectHitPlayer(lastPt);
     if (nearEnd && nearEnd.id !== el.anchorStartId) {
       el.anchorEndId = nearEnd.id;
       lastPt.x = nearEnd.x;
@@ -5151,6 +5262,8 @@
       fieldSvg.setPointerCapture(e.pointerId);
       dragState = {
         kind: 'move',
+        hitId: newEl.id,
+        hitEl: newEl,
         start: pt,
         orig: snapshotPositions([newEl]),
         pointerId: e.pointerId,
@@ -5182,7 +5295,7 @@
       e.preventDefault();
       fieldSvg.setPointerCapture(e.pointerId);
       pushUndo();
-      const nearP = findNearbyPlayer(pt, 34);
+      const nearP = findDirectHitPlayer(pt);
       const zCol = activeColor || '#111827';
       if (nearP) {
         const dropLine = {
@@ -5226,7 +5339,7 @@
       e.preventDefault();
       fieldSvg.setPointerCapture(e.pointerId);
       pushUndo();
-      const nearP = findNearbyPlayer(pt, 32);
+      const nearP = findDirectHitPlayer(pt);
       const startPt = nearP ? { x: nearP.x, y: nearP.y } : { x: clampX(pt.x), y: clampY(pt.y) };
       const newEl = {
         id: uid(), type: 'pen', points: [startPt],
@@ -5247,7 +5360,7 @@
         startExtendLineDraft(extendLine, activeTool === 'curve', pt);
         return;
       }
-      const nearP = findNearbyPlayer(pt, 34);
+      const nearP = findDirectHitPlayer(pt);
       const startPt = nearP ? { x: nearP.x, y: nearP.y } : { x: pt.x, y: pt.y };
       startNewLineDraft(startPt, nearP, activeTool, pt);
       return;
@@ -5356,6 +5469,23 @@
         dx = clamp(dx, FIELD_LEFT + 16 - b.minX, FIELD_RIGHT - 16 - b.maxX);
         dy = clamp(dy, FIELD_TOP + 14 - b.minY, FIELD_BOTTOM - 14 - b.maxY);
       }
+      alignGuideY = null;
+      if (!dragState.moveAll && !e.altKey && dragState.orig.length === 1 && dragState.hitEl && dragState.hitEl.type === 'player') {
+        const item = dragState.orig[0];
+        const rawY = clampY(item.y + dy);
+        let bestY = null, bestDiff = 6.5;
+        const losY = getLosY(card.offenseDir);
+        if (Math.abs(losY - rawY) <= bestDiff) { bestDiff = Math.abs(losY - rawY); bestY = losY; }
+        for (const other of card.elements) {
+          if (other.type !== 'player' || other.id === item.id) continue;
+          const diff = Math.abs(other.y - rawY);
+          if (diff < bestDiff) { bestDiff = diff; bestY = other.y; }
+        }
+        if (bestY != null) {
+          dy = bestY - item.y;
+          alignGuideY = bestY;
+        }
+      }
       for (const item of dragState.orig) {
         const el = card.elements.find(x => x.id === item.id);
         if (!el) continue;
@@ -5397,10 +5527,10 @@
         el.points[idx + 1].cp.y = clampY(el.points[idx + 1].cp.y + dy * 0.5);
       }
       if (idx === 0) {
-        const near = findNearbyPlayer(pt, 30);
+        const near = findDirectHitPlayer(pt);
         el.anchorStartId = near ? near.id : null;
       } else if (idx === el.points.length - 1) {
-        const near = findNearbyPlayer(pt, 30);
+        const near = findDirectHitPlayer(pt);
         el.anchorEndId = (near && near.id !== el.anchorStartId) ? near.id : null;
       }
       renderCanvas();
@@ -5565,6 +5695,7 @@
       const shiftKey = dragState.shiftKey;
       try { fieldSvg.releasePointerCapture(e.pointerId); } catch {}
       dragState = null;
+      alignGuideY = null;
       if (wasClick) {
         const now = Date.now();
         const isDbl = clickedEl && lastCanvasTap && lastCanvasTap.id === clickedEl.id && (now - lastCanvasTap.time) < 480;
@@ -6695,9 +6826,10 @@
 
       const item = document.createElement('div');
       item.className = 'card-item' + (idx === state.currentCardIdx ? ' active' : '');
-      const fullLine = (c.titleLine && c.titleLine.trim())
+      const rawFullLine = (c.titleLine && c.titleLine.trim())
         ? c.titleLine.trim()
         : ([c.playNum || ('#' + (idx + 1)), c.situation, c.offenseCall, c.defenseCall].filter(Boolean).join(' / ') || `#${idx + 1} (未入力)`);
+      const fullLine = normalizeTitleLinePersonnel(rawFullLine);
       const warnDot = unrev ? '<span title="未確認（OF/DF未一致）" style="font-size:10px;flex-shrink:0;">⚠️</span>' : '';
       const okBtnHtml = unrev ? '<button class="mini-btn mark-ok" style="color:#047857;background:#d1fae5;" title="確認済みにする">✓</button>' : '';
       item.draggable = true;
@@ -7932,6 +8064,8 @@
         if (!row || !row.some(Boolean)) continue;
         const o = {};
         headers.forEach((h, i) => { if (h) o[h] = cleanCellStr(row[i] || ''); });
+        if (o['PERSONNEL'] && /^\d$/.test(o['PERSONNEL'])) o['PERSONNEL'] = '0' + o['PERSONNEL'];
+        if (o['PERSONEL'] && /^\d$/.test(o['PERSONEL'])) o['PERSONEL'] = '0' + o['PERSONEL'];
         const hasAny = o['OFF FORM'] || o['OFF PLAY'] || o['DEF FRONT'] || o['COVERAGE'] || o['BLITZ'];
         if (!hasAny) continue;
         o._blockName = '';
@@ -8047,7 +8181,7 @@
         'DIST': dist,
         'YARD LN': ball,
         'HASH': hashRaw || 'M',
-        'PERSONNEL': offPer,
+        'PERSONNEL': /^\d$/.test(String(offPer || '').trim()) ? ('0' + String(offPer).trim()) : String(offPer || '').trim(),
         'OFF FORM': offForm,
         'OFF FORM TAG': '',
         'OFF PLAY': offPlay,
@@ -9484,11 +9618,13 @@
     const headPart = (school && !srcText.toLowerCase().startsWith(school.toLowerCase()))
       ? `${school} ${srcText}` : srcText;
     const ddPart = (row.dn != null && row.dn !== '') ? `${row.dn}-${row.dist != null && row.dist !== '' ? row.dist : '?'}` : '';
+    const perStr = String(row.personnel || '').trim();
+    const normPer = /^\d$/.test(perStr) ? ('0' + perStr) : perStr;
     return [
       headPart,
       ddPart,
       String(row.hash || '').trim(),
-      String(row.personnel || '').trim(),
+      normPer,
       String(row.raw_form || row.form || '').trim(),
       String(row.off_play || '').trim()
     ].filter(Boolean).join(' / ');
