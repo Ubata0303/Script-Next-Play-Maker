@@ -6811,7 +6811,7 @@ function wtBlockBuildGameMsHtml(scopeKey, selectedArr, allGames, emptyLabel) {
     ? allGames.map(g => {
         const checked = selSet.has(g) ? "checked" : "";
         return `<label class="wtb-ms-item" onclick="event.stopPropagation()">
-          <input type="checkbox" ${checked} onchange="wtBlockToggleGame('${scopeKey}', '${escapeJs(g)}', this.checked)">
+          <input type="checkbox" ${checked} data-game="${escapeHtml(g)}" onchange="wtBlockToggleGame('${scopeKey}', '${escapeJs(g)}', this.checked)">
           <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(g)}">${escapeHtml(g)}</span>
         </label>`;
       }).join("")
@@ -6840,6 +6840,26 @@ window.wtBlockToggleGameMenu = function(btn, e) {
   if (menu && !wasOpen) menu.classList.add("open");
 };
 
+function wtBlockUpdateMsUi(wrap, selectedArr, emptyLabel) {
+  if (!wrap) return;
+  const selSet = new Set(Array.isArray(selectedArr) ? selectedArr : []);
+  const btn = wrap.querySelector(".wtb-ms-btn");
+  const txtEl = wrap.querySelector(".wtb-ms-btn-txt");
+  const allCbs = wrap.querySelectorAll('.wtb-ms-menu input[type="checkbox"]');
+  const checkedVals = [];
+  allCbs.forEach(cb => {
+    const val = cb.getAttribute("data-game") || "";
+    const isSel = selSet.has(val);
+    cb.checked = isSel;
+    if (isSel) checkedVals.push(val);
+  });
+  let btnLabel = emptyLabel;
+  if (checkedVals.length === 1) btnLabel = checkedVals[0];
+  else if (checkedVals.length > 1) btnLabel = `${checkedVals.length}試合を選択中`;
+  if (txtEl) txtEl.textContent = btnLabel;
+  if (btn) btn.classList.toggle("filtered", checkedVals.length > 0);
+}
+
 window.wtBlockToggleGame = function(scopeKey, gameName, isChecked) {
   const applyToArr = arr => {
     const set = new Set(Array.isArray(arr) ? arr : []);
@@ -6849,12 +6869,13 @@ window.wtBlockToggleGame = function(scopeKey, gameName, isChecked) {
   };
   if (scopeKey === "global") {
     WTB_STATE.globalGames = applyToArr(WTB_STATE.globalGames);
-    wtBlockRefreshHeader(true);
+    wtBlockUpdateMsUi(document.getElementById("wtbGlobalGameMs"), WTB_STATE.globalGames, "すべての試合（指定なし）");
+    wtBlockRefreshHeaderCountOnly();
   } else {
     const idx = Number(scopeKey);
     if (WTB_STATE.blocks[idx]) {
       WTB_STATE.blocks[idx].games = applyToArr(WTB_STATE.blocks[idx].games);
-      wtBlockRefreshSingleGameMs(idx, true);
+      wtBlockUpdateMsUi(document.getElementById(`wtbBlockGameMs_${idx}`), WTB_STATE.blocks[idx].games, "全体設定に従う（指定なし）");
     }
   }
 };
@@ -6862,15 +6883,37 @@ window.wtBlockToggleGame = function(scopeKey, gameName, isChecked) {
 window.wtBlockClearGames = function(scopeKey) {
   if (scopeKey === "global") {
     WTB_STATE.globalGames = [];
-    wtBlockRefreshHeader(true);
+    wtBlockUpdateMsUi(document.getElementById("wtbGlobalGameMs"), [], "すべての試合（指定なし）");
+    wtBlockRefreshHeaderCountOnly();
   } else {
     const idx = Number(scopeKey);
     if (WTB_STATE.blocks[idx]) {
       WTB_STATE.blocks[idx].games = [];
-      wtBlockRefreshSingleGameMs(idx, true);
+      wtBlockUpdateMsUi(document.getElementById(`wtbBlockGameMs_${idx}`), [], "全体設定に従う（指定なし）");
     }
   }
 };
+
+function wtBlockRefreshHeaderCountOnly() {
+  const cntEl = document.getElementById("wtBlockDataCount");
+  const genBtn = document.getElementById("wtbGenerateBtn");
+  const offPlays = RAW_DATA.filter(p => !p.odk || p.odk === "O");
+  const globalSet = new Set(WTB_STATE.globalGames || []);
+  const activePlays = globalSet.size > 0 ? offPlays.filter(p => globalSet.has(String(p.game || "").trim())) : offPlays;
+  if (cntEl) {
+    if (!offPlays.length) {
+      cntEl.textContent = "※「1. インポート」でExcelを読み込むと生成できます";
+      cntEl.style.color = "#64748B";
+    } else if (globalSet.size > 0) {
+      cntEl.textContent = `✓ 読込済データ: ${activePlays.length}件 / ${offPlays.length}件のプレー`;
+      cntEl.style.color = activePlays.length ? "#2563EB" : "#DC2626";
+    } else {
+      cntEl.textContent = `✓ 読込済データ: ${offPlays.length}件のプレー`;
+      cntEl.style.color = "#059669";
+    }
+  }
+  if (genBtn) genBtn.disabled = activePlays.length === 0;
+}
 
 function wtBlockRefreshSingleGameMs(idx, keepOpen = false) {
   const wrap = document.getElementById(`wtbBlockGameMs_${idx}`);
