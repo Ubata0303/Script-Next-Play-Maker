@@ -2576,6 +2576,7 @@
             <div style="font-size:11px;color:var(--text-muted);" id="cloudSyncStatus">試合を選択するか、新しく保存してください</div>
           </div>
           <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button class="btn sm" id="btnCloudMigrateNoteTexts" title="絵の下にある説明文字を左メモBoxへ一括移動（Shiftや数字単体は維持）">📝 下文字→左メモ 一括移動</button>
             <button class="btn sm" id="btnCloudFixBlueToGreen" title="過去に取り込んだアイコン・文字の青を緑へ一括修復">🎨 青→緑 一括修復</button>
             <button class="btn sm" id="btnCloudSyncTemplates" title="現在のテンプレート一覧をチーム全体へ同期">📤 テンプレ共有</button>
             <button class="btn sm" id="btnCloudChangeName">名前変更</button>
@@ -7156,6 +7157,48 @@
     };
   }
 
+  function isFooterNoteTextCandidate(txt, y) {
+    const s = String(txt || '').trim();
+    if (!s) return false;
+    // Keep numbers, page numbers (1/2, 2/2), yardage labels (7yd, 12y), Shift/Motion labels, and short field tags
+    if (/^\d+(\s*\/\s*\d+)?$/.test(s)) return false;
+    if (/^\d+\s*y(d|ds)?$/i.test(s)) return false;
+    if (/^(shift|motion|jet\s*motion|orbit)\b/i.test(s) && !s.includes(':')) return false;
+    if (s.length <= 4 && !s.includes(':') && !s.includes(' ')) return false;
+    if (y >= 605) return true;
+    if (y >= 560 && /^(PP|OL|QB|TB|RB|WR|TE|RG|LG|RT|LT|OC|C)\s*:/i.test(s)) return true;
+    return false;
+  }
+
+  function migrateCardFooterTextsToNoteBox(card) {
+    if (!card || !Array.isArray(card.elements)) return false;
+    const moved = [];
+    const kept = [];
+    card.elements.forEach(el => {
+      if (el && el.type === 'text' && isFooterNoteTextCandidate(el.text, Number(el.y) || 0)) {
+        moved.push(el);
+      } else {
+        kept.push(el);
+      }
+    });
+    if (!moved.length) return false;
+    moved.sort((a, b) => (Number(a.y) || 0) - (Number(b.y) || 0) || (Number(a.x) || 0) - (Number(b.x) || 0));
+    const addedLines = moved.map(m => String(m.text || '').trim()).filter(Boolean).join('\n');
+    const curNb = (card.noteBoxLeft && typeof card.noteBoxLeft === 'object')
+      ? card.noteBoxLeft
+      : { text: typeof card.noteBoxLeft === 'string' ? card.noteBoxLeft : '', color: moved[0].color || '#dc2626', size: clamp(Math.round(moved[0].size || 15), 12, 17), bold: moved[0].bold !== false };
+    const existingText = String(curNb.text || '').trim();
+    const nextText = existingText ? `${existingText}\n${addedLines}` : addedLines;
+    card.noteBoxLeft = {
+      text: nextText,
+      color: existingText ? (curNb.color || '#111827') : (moved[0].color || '#dc2626'),
+      size: existingText ? (curNb.size || 15) : clamp(Math.round(moved[0].size || 15), 12, 17),
+      bold: curNb.bold !== false
+    };
+    card.elements = kept;
+    return true;
+  }
+
   function parseFbdPlaybook(rawText) {
     const lines = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
     const plays = [];
@@ -7492,7 +7535,7 @@
         }
       }
 
-      resultCards.push({
+      const cardObj = {
         id: uid(),
         playNum,
         titleLine,
@@ -7508,7 +7551,9 @@
         fbdCategory: curCategory,
         fbdPlayLabel: fbdPlayLabel || curCategory || titleLine || `Play #${idx + 1}`,
         elements
-      });
+      };
+      migrateCardFooterTextsToNoteBox(cardObj);
+      resultCards.push(cardObj);
     });
     return resultCards;
   }
@@ -10813,6 +10858,75 @@
         await importFbdToSpecificGame(file, target);
       }
       e.target.value = '';
+    });
+    document.getElementById('btnCloudMigrateNoteTexts')?.addEventListener('click', async () => {
+      if (!fbDb || !cloudUser) return;
+      if (!confirm('クラウド上のすべての対戦校・試合について、絵の下にある説明文字を左側のメモBoxへ一括移動しますか？\n（※Shift / Motion / 数字単体 / 〇yd などはそのままフィールド上に残ります）')) return;
+      const btn = document.getElementById('btnCloudMigrateNoteTexts');
+      const origText = btn ? btn.textContent : '';
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ 移動中...'; }
+      try {
+        const wsList = workspacesCache.length
+          ? workspacesCache
+          : (await fbDb.collection('workspaces').get()).docs.map(d => ({ id: d.id }));
+        let movedCards = 0;
+        const now = Date.now();
+        for (const ws of wsList) {
+          const wsRef = fbDb.collection('workspaces').doc(ws.id);
+          const snap = await wsRef.collection('drawings').get();
+          const updates = [];
+          snap.docs.forEach(doc => {
+            const d = doc.data() || {};
+            if (!Array.isArray(d.elements)) return;
+            const tempCard = { elements: deepClone(d.elements), noteBoxLeft: d.noteBoxLeft || null };
+            if (migrateCardFooterTextsToNoteBox(tempCard)) {
+              movedCards++;
+              updates.push({ ref: doc.ref, id: doc.id, elements: tempCard.elements, noteBoxLeft: tempCard.noteBoxLeft });
+              if (ws.id === selectedWsId && wsDrawingsMap.has(doc.id)) {
+                const cur = wsDrawingsMap.get(doc.id);
+                if (cur) { cur.elements = tempCard.elements; cur.noteBoxLeft = tempCard.noteBoxLeft; }
+              }
+              const mem = wsMemoryCache.get(ws.id);
+              if (mem && mem.drawings && mem.drawings.has(doc.id)) {
+                const mCur = mem.drawings.get(doc.id);
+                if (mCur) { mCur.elements = tempCard.elements; mCur.noteBoxLeft = tempCard.noteBoxLeft; }
+              }
+            }
+          });
+          for (let i = 0; i < updates.length; i += 350) {
+            const batch = fbDb.batch();
+            updates.slice(i, i + 350).forEach(u => {
+              batch.update(u.ref, {
+                elements: u.elements,
+                noteBoxLeft: u.noteBoxLeft,
+                _updatedAt: now,
+                _updatedBy: getCloudUserName(),
+                _clientId: CLIENT_ID
+              });
+            });
+            await batch.commit();
+          }
+        }
+        let localChanged = false;
+        (state.cards || []).forEach(c => {
+          if (migrateCardFooterTextsToNoteBox(c)) {
+            localChanged = true;
+            lastSyncedCardJson.set(c.id, JSON.stringify(stripCardForCloud(c)));
+          }
+        });
+        if (localChanged) {
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+          renderCanvas();
+          renderDeckList();
+        }
+        renderCloudGameLibrary();
+        alert(`一括移動が完了しました！\n対象カード: ${movedCards}枚の説明文字を左メモBoxへ移動しました。`);
+      } catch (err) {
+        console.error('Note migration error:', err);
+        alert('移動中にエラーが発生しました: ' + (err.message || err));
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = origText; }
+      }
     });
     document.getElementById('btnCloudFixBlueToGreen')?.addEventListener('click', async () => {
       if (!fbDb || !cloudUser) return;
