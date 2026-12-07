@@ -3077,6 +3077,7 @@
   let activeBoxFill = false;     // false (no fill) | true (tinted fill)
   let selectedIds = new Set();
   let selectedSegIdx = null;
+  let segPaintReady = false;
   let showHeader = false;
 
   // Pointer interaction state
@@ -5296,20 +5297,22 @@
       const elId = target.getAttribute('data-el-id');
       const el = card.elements.find(x => x.id === elId);
       if (!el) return;
-      pushUndo();
 
       if (handleType === 'line-vertex') {
         const ptIdx = Number(target.getAttribute('data-pt-idx'));
-        dragState = { kind: 'line-vertex', el, ptIdx, pointerId: e.pointerId };
+        dragState = { kind: 'line-vertex', el, ptIdx, start: pt, moved: false, pointerId: e.pointerId };
       } else if (handleType === 'line-cp') {
+        pushUndo();
         const ptIdx = Number(target.getAttribute('data-pt-idx'));
         dragState = { kind: 'line-cp', el, ptIdx, pointerId: e.pointerId };
       } else if (handleType === 'line-midpoint') {
+        pushUndo();
         const segIdx = Number(target.getAttribute('data-seg-idx'));
         el.points.splice(segIdx + 1, 0, { x: pt.x, y: pt.y, cp: null });
-        dragState = { kind: 'line-vertex', el, ptIdx: segIdx + 1, pointerId: e.pointerId };
+        dragState = { kind: 'line-vertex', el, ptIdx: segIdx + 1, start: pt, moved: true, pointerId: e.pointerId };
         renderCanvas();
       } else if (handleType === 'zone-resize') {
+        pushUndo();
         const dir = target.getAttribute('data-dir');
         const ax = (dir === 'nw' || dir === 'sw') ? (el.x + el.rx) : (el.x - el.rx);
         const ay = (dir === 'nw' || dir === 'ne') ? (el.y + el.ry) : (el.y - el.ry);
@@ -5512,6 +5515,7 @@
       } else {
         if (!e.shiftKey) selectedIds.clear();
         selectedSegIdx = null;
+        segPaintReady = false;
         fieldSvg.setPointerCapture(e.pointerId);
         dragState = { kind: 'marquee', start: pt, curr: pt, pointerId: e.pointerId };
         renderCanvas();
@@ -5613,6 +5617,11 @@
       }
       renderCanvas();
     } else if (dragState.kind === 'line-vertex') {
+      if (!dragState.moved) {
+        if (Math.hypot(pt.x - dragState.start.x, pt.y - dragState.start.y) < 3) return;
+        pushUndo();
+        dragState.moved = true;
+      }
       const el = dragState.el;
       el.tipPoly = null;
       const idx = dragState.ptIdx;
@@ -5792,6 +5801,9 @@
       return;
     } else if (dragState.kind === 'move' || dragState.kind === 'line-vertex' || dragState.kind === 'line-cp' || dragState.kind === 'zone-resize') {
       const wasClick = dragState.kind === 'move' && !dragState.pushedUndo;
+      const wasVertexClick = dragState.kind === 'line-vertex' && !dragState.moved;
+      const vertexEl = dragState.el;
+      const vertexPtIdx = dragState.ptIdx;
       const wasMoveAll = dragState.moveAll;
       const clickedEl = dragState.hitEl;
       const wasAlreadySelected = dragState.wasAlreadySelected;
@@ -5799,6 +5811,19 @@
       try { fieldSvg.releasePointerCapture(e.pointerId); } catch {}
       dragState = null;
       alignGuideY = null;
+      if (wasVertexClick) {
+        if (vertexPtIdx >= 1 && vertexEl && vertexEl.type === 'line') {
+          selectedSegIdx = vertexPtIdx;
+          if (segPaintReady) {
+            pushUndo();
+            applyStyleToLine(vertexEl, activeLineSeg, vertexPtIdx);
+            saveToStorage();
+          }
+          renderCanvas();
+          syncInspector();
+        }
+        return;
+      }
       if (wasClick) {
         const now = Date.now();
         const isDbl = clickedEl && lastCanvasTap && lastCanvasTap.id === clickedEl.id && (now - lastCanvasTap.time) < 480;
@@ -8907,6 +8932,7 @@
       btn.addEventListener('click', () => {
         const seg = btn.dataset.pmSeg;
         activeLineSeg = seg;
+        segPaintReady = true;
         syncPmSegButtons();
 
         // 1. If currently drafting a line, switch segment style live
@@ -8934,10 +8960,14 @@
           return;
         }
 
-        // 2. If existing line(s) are selected, apply segment style to them immediately
+        // 2. If existing line(s) are selected, apply segment style (or wait for tip click if multi-segment with no segment chosen yet)
         const card = getCard();
         const selLines = card.elements.filter(el => selectedIds.has(el.id) && el.type === 'line' && el.points && el.points.length >= 2);
         if (selLines.length) {
+          if (selectedIds.size === 1 && selLines[0].points.length >= 3 && selectedSegIdx == null) {
+            showToast('変えたい区間の先端(□)をクリックしてください');
+            return;
+          }
           pushUndo();
           const useSegIdx = selectedIds.size === 1 ? selectedSegIdx : null;
           selLines.forEach(el => applyStyleToLine(el, seg, useSegIdx));
@@ -8947,9 +8977,9 @@
           return;
         }
 
-        // 3. Otherwise ensure a line tool is active so user can draw right away
-        if (!['plain', 'arrow', 'block', 'dashed', 'zigzag', 'loop', 'curve'].includes(activeTool)) {
-          setTool('arrow');
+        // 3. If in Select mode, stay in Select mode so user can click a segment tip (□) to apply
+        if (activeTool === 'select') {
+          showToast('線を選択して、変えたい区間の先端(□)をクリックしてください');
         }
       });
     });
