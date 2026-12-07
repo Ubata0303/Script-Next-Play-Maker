@@ -1998,6 +1998,12 @@
       background: #EFF6FF;
       color: #1D4ED8;
     }
+    #wtbGlobalGameMs .wtb-ms-btn {
+      height: 36px;
+      border-radius: 8px;
+      font-size: 13.5px;
+      box-sizing: border-box;
+    }
     .wtb-ms-btn-txt {
       overflow: hidden;
       text-overflow: ellipsis;
@@ -2379,19 +2385,19 @@
     <!-- Mode B: Block Builder Generator -->
     <div id="wtBlockSection">
       <div class="scout-card no-print">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
-          <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
-            <label class="sc-field" style="flex-direction:row;align-items:center;gap:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
+          <div style="display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;">
+            <label class="sc-field">
               <span>学校名（先頭に表示）</span>
-              <input type="text" id="wtBlockSchool" placeholder="例: Waseda" style="width:145px;">
+              <input type="text" id="wtBlockSchool" placeholder="例: Waseda" style="width:145px;height:36px;box-sizing:border-box;">
             </label>
-            <div style="display:inline-flex;align-items:center;gap:8px;">
-              <span style="font-size:12.5px;font-weight:700;color:#334155;white-space:nowrap;">対象試合（全体）</span>
+            <div class="sc-field">
+              <span>対象試合（全体）</span>
               <div class="wtb-ms" id="wtbGlobalGameMs" style="width:220px;"></div>
             </div>
-            <span id="wtBlockDataCount" style="font-size:12.5px;font-weight:700;color:#059669;"></span>
+            <span id="wtBlockDataCount" style="font-size:12.5px;font-weight:700;color:#059669;height:36px;display:inline-flex;align-items:center;"></span>
           </div>
-          <button type="button" class="wtb-btn danger" onclick="wtBlockClearAllBlocks()">🗑️ ブロックを一括クリア</button>
+          <button type="button" class="wtb-btn danger" style="height:36px;" onclick="wtBlockClearAllBlocks()">🗑️ ブロックを一括クリア</button>
         </div>
 
         <!-- Pattern Manager -->
