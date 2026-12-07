@@ -6045,19 +6045,28 @@ async function switchWorkspace(wsId) {
   beginCloudSync("⏳ データ読込中...");
   try {
     const wsRef = CLOUD_STATE.db.collection("workspaces").doc(wsId);
-    const [docSnap, localCache] = await Promise.all([
+    const [docSnap, localCache, cachedDrawings] = await Promise.all([
       wsRef.get(),
-      idbGet("ws_cache_" + wsId)
+      idbGet("ws_cache_" + wsId),
+      idbGet("ws_drawings_" + wsId)
     ]);
     if (seq !== wsSwitchSeq) { endCloudSync(false); return; }
     const meta = docSnap.exists ? (docSnap.data() || {}) : {};
 
-    // 1.5) Subscribe to live drawings from draw.html (real-time sync across all staff)
-    CLOUD_STATE.unsubDrawings = wsRef.collection("drawings").onSnapshot(snap => {
+    // Restore cached drawings immediately so Pop Up links & PDF export work in 0.05s
+    if (Array.isArray(cachedDrawings) && cachedDrawings.length) {
+      if (typeof setDrawingStoreList === "function") setDrawingStoreList(cachedDrawings);
+    }
+
+    // 1.5) Subscribe to live drawings from draw.html (+ explicit .get() fallback so Safari never stalls)
+    const applyDrawingsSnap = snap => {
       if (seq !== wsSwitchSeq) return;
       const list = snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
       if (typeof setDrawingStoreList === "function") setDrawingStoreList(list);
-    }, err => {
+      idbSet("ws_drawings_" + wsId, list);
+    };
+    wsRef.collection("drawings").get().then(applyDrawingsSnap).catch(err => console.warn("Drawings get fallback error:", err));
+    CLOUD_STATE.unsubDrawings = wsRef.collection("drawings").onSnapshot(applyDrawingsSnap, err => {
       console.warn("Drawings snapshot error:", err);
     });
 
