@@ -5437,7 +5437,10 @@ async function downloadPdfFromRows(rows, fileName, btn = null) {
           const pngBytes = await renderDrawingCardToPngBytes(liveCard, freshTitle);
           const pngImage = await outDoc.embedPng(pngBytes);
           const page = outDoc.addPage([841.89, 595.28]); // Exact A4 Landscape
-          page.drawImage(pngImage, { x: 0, y: 0, width: 841.89, height: 595.28 });
+          const pw = 841.89, ph = 595.28;
+          const sc = Math.min(pw / pngImage.width, ph / pngImage.height);
+          const dw = pngImage.width * sc, dh = pngImage.height * sc;
+          page.drawImage(pngImage, { x: (pw - dw) / 2, y: (ph - dh) / 2, width: dw, height: dh });
           addedPages++;
         }
         continue;
@@ -7414,6 +7417,8 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
   const VIEW_W = 1188, VIEW_H = 840;
   const FIELD_LEFT = 116.34, FIELD_RIGHT = 1071.66, FIELD_W = 955.32;
   const FIELD_TOP = 72.87, FIELD_BOTTOM = 793.95, FIELD_H = 721.08;
+  const FIELD_BOX_BOTTOM = 704.20, FIELD_BOX_H = FIELD_BOX_BOTTOM - FIELD_TOP;
+  const NOTE_BOX_TOP = FIELD_BOX_BOTTOM, NOTE_BOX_H = 98, NOTE_MID_X = (FIELD_LEFT + FIELD_RIGHT) / 2;
   const BAND_H = 90.24, HASH_L = 474.06, HASH_R = 713.94, OFF_ICON_R = 10.58;
   const NUM_X_L = 261.69, NUM_X_R = 926.31;
 
@@ -7431,7 +7436,7 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
 
   // 1. Field background (Normal / Red Zone)
   const fieldLayer = elSvg("g", {}, svg);
-  elSvg("rect", { x: FIELD_LEFT, y: FIELD_TOP, width: FIELD_W, height: FIELD_H, fill: "#ffffff" }, fieldLayer);
+  elSvg("rect", { x: FIELD_LEFT, y: FIELD_TOP, width: FIELD_W, height: FIELD_BOX_H, fill: "#ffffff" }, fieldLayer);
   const isRZ = card.fieldMode === "redzone";
   const lineYs = isRZ
     ? [FIELD_TOP + BAND_H * 2, FIELD_TOP + BAND_H * 3, FIELD_TOP + BAND_H * 4, FIELD_TOP + BAND_H * 5, FIELD_TOP + BAND_H * 6]
@@ -7440,17 +7445,18 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
 
   const tickW = 11.99, crossH = 11.29;
   const startBand = isRZ ? 2 : 0;
-  for (let b = startBand; b < 6; b++) {
+  for (let b = startBand; b <= 6; b++) {
     const y0 = FIELD_TOP + b * BAND_H;
     for (let s = 1; s <= 4; s++) {
       const ty = y0 + (BAND_H / 5) * s;
+      if (ty >= FIELD_BOX_BOTTOM - 2) continue;
       elSvg("line", { x1: FIELD_LEFT, y1: ty.toFixed(2), x2: FIELD_LEFT + tickW, y2: ty.toFixed(2), stroke: "#000000", "stroke-width": 1.41 }, fieldLayer);
       elSvg("line", { x1: HASH_L - tickW / 2, y1: ty.toFixed(2), x2: HASH_L + tickW / 2, y2: ty.toFixed(2), stroke: "#000000", "stroke-width": 1.41 }, fieldLayer);
       elSvg("line", { x1: HASH_R - tickW / 2, y1: ty.toFixed(2), x2: HASH_R + tickW / 2, y2: ty.toFixed(2), stroke: "#000000", "stroke-width": 1.41 }, fieldLayer);
       elSvg("line", { x1: FIELD_RIGHT - tickW, y1: ty.toFixed(2), x2: FIELD_RIGHT, y2: ty.toFixed(2), stroke: "#000000", "stroke-width": 1.41 }, fieldLayer);
     }
   }
-  const crossYs = isRZ ? lineYs.slice(1, 5) : lineYs.slice(0, 5);
+  const crossYs = isRZ ? lineYs.slice(1) : lineYs;
   crossYs.forEach(y => {
     [HASH_L, HASH_R].forEach(hx => {
       elSvg("line", { x1: hx.toFixed(2), y1: (y - crossH / 2).toFixed(2), x2: hx.toFixed(2), y2: (y + crossH / 2).toFixed(2), stroke: "#000000", "stroke-width": 1.41 }, fieldLayer);
@@ -7475,14 +7481,29 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
       elSvg("rect", { x: (cx - 16.935).toFixed(2), y: (cy - 11.29).toFixed(2), width: 33.87, height: 22.58, fill: "none", stroke: "#000000", "stroke-width": 1.41 }, fieldLayer);
       elSvg("rect", { x: (cx - 11.29).toFixed(2), y: (cy - 5.645).toFixed(2), width: 22.58, height: 11.29, fill: "none", stroke: "#000000", "stroke-width": 1.41 }, fieldLayer);
     };
-    [FIELD_TOP + BAND_H * 2, FIELD_TOP + BAND_H * 4].forEach(yLine => {
-      [NUM_X_L, NUM_X_R].forEach(nx => {
-        drawDoubleRect(nx, yLine - 22.92);
-        drawDoubleRect(nx, yLine + 22.92);
-      });
+    const drawYardDigit = (cx, cy, digit, isRightSide) => {
+      if (digit === 0) { drawDoubleRect(cx, cy); return; }
+      const raw = digit === 1
+        ? [[-2.82, -16.935], [2.82, -16.935], [2.82, 11.29], [8.47, 11.29], [8.47, 16.935], [-8.47, 16.935], [-8.47, 11.29], [-2.82, 11.29], [-2.82, -5.645], [-8.47, -11.29]]
+        : [[-11.29, -16.935], [11.29, -16.935], [11.29, 2.8225], [-5.645, 2.8225], [-5.645, 11.29], [11.29, 11.29], [11.29, 16.935], [-11.29, 16.935], [-11.29, -2.8225], [5.645, -2.8225], [5.645, -11.29], [-11.29, -11.29]];
+      const rot = isRightSide ? ([x, y]) => [cx + y, cy - x] : ([x, y]) => [cx - y, cy + x];
+      const ptsStr = raw.map(p => { const [rx, ry] = rot(p); return `${rx.toFixed(2)},${ry.toFixed(2)}`; }).join(" ");
+      elSvg("polygon", { points: ptsStr, fill: "none", stroke: "#000000", "stroke-width": 1.41, "stroke-linejoin": "miter" }, fieldLayer);
+    };
+    const yMarks = [
+      { y: FIELD_TOP + BAND_H * 5, tens: 0 }, // OL line (00)
+      { y: FIELD_TOP + BAND_H * 3, tens: 1 }, // +10yd (10)
+      { y: FIELD_TOP + BAND_H * 1, tens: 2 }  // +20yd (20)
+    ];
+    yMarks.forEach(({ y, tens }) => {
+      const tensOffY = tens === 1 ? 15.2 : 18.0;
+      drawYardDigit(NUM_X_L, y - tensOffY, tens, false);
+      drawDoubleRect(NUM_X_L, y + 18.0);
+      drawDoubleRect(NUM_X_R, y - 18.0);
+      drawYardDigit(NUM_X_R, y + tensOffY, tens, true);
     });
   }
-  elSvg("rect", { x: FIELD_LEFT, y: FIELD_TOP, width: FIELD_W, height: FIELD_H, fill: "none", stroke: "#000000", "stroke-width": 2.82 }, fieldLayer);
+  elSvg("rect", { x: FIELD_LEFT, y: FIELD_TOP, width: FIELD_W, height: FIELD_BOX_H, fill: "none", stroke: "#000000", "stroke-width": 2.82 }, fieldLayer);
 
   // 2. Title Line
   const titleStr = (titleOverride || card.titleLine || card.src || "").trim();
@@ -7691,8 +7712,9 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
     const isStart = el.align === "start";
     const lines = String(el.text || "").split("\n");
     const lineH = sz * 1.18;
+    const drawY = Math.min(el.y, FIELD_BOX_BOTTOM - (lines.length * lineH) - 4);
     const t = elSvg("text", {
-      x: el.x, y: el.y, fill: el.color || "#111827",
+      x: el.x, y: drawY, fill: el.color || "#111827",
       "font-size": sz, "font-weight": el.bold === false ? 600 : 800,
       "font-family": 'Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif',
       "text-anchor": isStart ? "start" : "middle",
@@ -7707,6 +7729,53 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
       });
     }
   });
+
+  // 7. Footer 2-Column Note Boxes (Left: Free, Right: "Scout Team")
+  {
+    const nbGroup = elSvg("g", {}, svg);
+    elSvg("rect", {
+      x: FIELD_LEFT, y: NOTE_BOX_TOP, width: FIELD_W, height: NOTE_BOX_H,
+      fill: "#ffffff", stroke: "#000000", "stroke-width": 2.82
+    }, nbGroup);
+    elSvg("line", {
+      x1: NOTE_MID_X, y1: NOTE_BOX_TOP, x2: NOTE_MID_X, y2: NOTE_BOX_TOP + NOTE_BOX_H,
+      stroke: "#000000", "stroke-width": 2.0
+    }, nbGroup);
+    const hdr = elSvg("text", {
+      x: NOTE_MID_X + 10, y: NOTE_BOX_TOP + 8, fill: "#0f172a",
+      "font-size": 15, "font-weight": 900,
+      "font-family": 'Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif',
+      "text-anchor": "start", "dominant-baseline": "hanging"
+    }, nbGroup);
+    hdr.textContent = "Scout Team";
+
+    const drawNote = (nb, tx, ty) => {
+      const raw = (nb && typeof nb === "object") ? (nb.text || "") : (typeof nb === "string" ? nb : "");
+      const clean = String(raw).replace(/^\n+|\n+$/g, "");
+      if (!clean.trim()) return;
+      const col = (nb && nb.color) || "#111827";
+      const sz = (nb && nb.size) ? Number(nb.size) : 16;
+      const bold = !(nb && nb.bold === false);
+      const lines = clean.split("\n");
+      const lineH = sz * 1.18;
+      const tEl = elSvg("text", {
+        x: tx, y: ty, fill: col,
+        "font-size": sz, "font-weight": bold ? 800 : 600,
+        "font-family": 'Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif',
+        "text-anchor": "start", "dominant-baseline": "hanging"
+      }, nbGroup);
+      if (lines.length <= 1) {
+        tEl.textContent = lines[0] || "";
+      } else {
+        lines.forEach((ln, li) => {
+          const ts = elSvg("tspan", { x: tx, dy: li === 0 ? 0 : lineH }, tEl);
+          ts.textContent = ln || " ";
+        });
+      }
+    };
+    drawNote(card.noteBoxLeft, FIELD_LEFT + 12, NOTE_BOX_TOP + 10);
+    drawNote(card.noteBoxRight, NOTE_MID_X + 12, NOTE_BOX_TOP + 29);
+  }
 
   return svg;
 }
