@@ -2277,6 +2277,9 @@
               <option value="cupBlock">コの字ブロック</option>
               <option value="block">Tブロック</option>
             </select>
+            <select class="field-input" id="selLineSegTarget" style="height:28px;display:none;" title="線種を変更する区間">
+              <option value="all">全区間</option>
+            </select>
             <select class="field-input" id="selLineDash" style="height:28px;">
               <option value="solid">実線</option>
               <option value="dashed">破線</option>
@@ -3073,6 +3076,7 @@
   let activeBoxDashed = false;   // false (solid) | true (dashed)
   let activeBoxFill = false;     // false (no fill) | true (tinted fill)
   let selectedIds = new Set();
+  let selectedSegIdx = null;
   let showHeader = false;
 
   // Pointer interaction state
@@ -3531,6 +3535,53 @@
     const c2x = b.x + (cx - b.x) * K;
     const c2y = b.y + (cy - b.y) * K;
     return ` C ${c1x.toFixed(2)} ${c1y.toFixed(2)} ${c2x.toFixed(2)} ${c2y.toFixed(2)} ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
+  }
+
+  function appendSingleSegmentPath(a, p, st, isLast) {
+    if (st === 'zigzag') return appendZigzagSegment(a, p, isLast);
+    if (st === 'loop') return appendLoopSegment(a, p);
+    if (p.qArc) return appendQuarterEllipseSegment(a, p, p.qArc);
+    if (p.cp) return ` Q ${p.cp.x.toFixed(2)} ${p.cp.y.toFixed(2)} ${p.x.toFixed(2)} ${p.y.toFixed(2)}`;
+    return ` L ${p.x.toFixed(2)} ${p.y.toFixed(2)}`;
+  }
+
+  function applyStyleToLine(el, seg, segIdx = null) {
+    if (!el || el.type !== 'line' || !el.points || el.points.length < 2) return;
+    el.tipPoly = null;
+    const isPartial = segIdx != null && el.points.length >= 3 && segIdx >= 1 && segIdx < el.points.length;
+    if (isPartial) {
+      const baseStyle = el.style || 'solid';
+      if (baseStyle !== 'solid') {
+        for (let k = 1; k < el.points.length; k++) {
+          if (!el.points[k].segStyle) el.points[k].segStyle = baseStyle;
+        }
+        el.style = 'solid';
+      }
+      el.curved = false;
+      const targetPt = el.points[segIdx];
+      if (seg === 'curveL' || seg === 'curveR') {
+        targetPt.segStyle = 'solid';
+        targetPt.cp = null;
+        targetPt.qArc = seg === 'curveR' ? 'vh' : 'hv';
+      } else {
+        targetPt.cp = null;
+        targetPt.qArc = null;
+        targetPt.segStyle = seg;
+      }
+      return;
+    }
+
+    const lastP = el.points[el.points.length - 1];
+    if (seg === 'curveL' || seg === 'curveR') {
+      el.style = 'solid';
+      lastP.segStyle = null;
+      lastP.cp = null;
+      lastP.qArc = seg === 'curveR' ? 'vh' : 'hv';
+    } else {
+      el.curved = false;
+      el.style = seg;
+      el.points.forEach(p => { p.cp = null; p.segStyle = null; p.qArc = null; });
+    }
   }
 
   function buildMixedPath(pts, forceAllCurved, defaultStyle = 'solid') {
@@ -4218,26 +4269,69 @@
 
         const d = buildMixedPath(drawPts, !!el.curved, el.style || 'solid');
 
-        // Fat invisible hit target for easy touch/click selection
+        // Fat invisible hit target for easy touch/click selection (per-segment when multi-segment!)
         if (interactive) {
+          if (drawPts.length >= 3) {
+            for (let i = 1; i < drawPts.length; i++) {
+              const segD = `M ${drawPts[i - 1].x.toFixed(2)} ${drawPts[i - 1].y.toFixed(2)}` +
+                appendSingleSegmentPath(drawPts[i - 1], drawPts[i], drawPts[i].segStyle || (el.style || 'solid'), i === drawPts.length - 1);
+              svgEl('path', {
+                d: segD, fill: 'none', stroke: 'transparent', 'stroke-width': 20, 'stroke-linecap': 'round',
+                'data-seg-idx': String(i)
+              }, g);
+            }
+          } else {
+            svgEl('path', {
+              d, fill: 'none', stroke: 'transparent', 'stroke-width': 20, 'stroke-linecap': 'round'
+            }, g);
+          }
+        }
+
+        const segStyles = drawPts.slice(1).map(p => p.segStyle || (el.style || 'solid'));
+        const hasMixedDash = segStyles.some(s => s === 'dashed') && segStyles.some(s => s !== 'dashed');
+        const isSharpZigzag = el.style === 'zigzag' || drawPts.some(p => p.segStyle === 'zigzag');
+
+        if (hasMixedDash) {
+          for (let i = 1; i < drawPts.length; i++) {
+            const st = segStyles[i - 1];
+            const segD = `M ${drawPts[i - 1].x.toFixed(2)} ${drawPts[i - 1].y.toFixed(2)}` +
+              appendSingleSegmentPath(drawPts[i - 1], drawPts[i], st, i === drawPts.length - 1);
+            svgEl('path', {
+              d: segD,
+              fill: 'none',
+              stroke: col,
+              'stroke-width': w,
+              'stroke-linecap': st === 'zigzag' ? 'butt' : 'round',
+              'stroke-linejoin': st === 'zigzag' ? 'miter' : 'round',
+              'stroke-miterlimit': 4,
+              'stroke-dasharray': st === 'dashed' ? `${w * 2.8} ${w * 2.4}` : 'none'
+            }, g);
+          }
+        } else {
           svgEl('path', {
-            d, fill: 'none', stroke: 'transparent', 'stroke-width': 20, 'stroke-linecap': 'round'
+            d,
+            fill: 'none',
+            stroke: col,
+            'stroke-width': w,
+            'stroke-linecap': isSharpZigzag ? 'butt' : 'round',
+            'stroke-linejoin': isSharpZigzag ? 'miter' : 'round',
+            'stroke-miterlimit': 4,
+            'stroke-dasharray': el.style === 'dashed' ? `${w * 2.8} ${w * 2.4}` : 'none'
           }, g);
         }
 
-        // Subtle PlayMaker Pro style selection: no thick blue glow halo (vertex squares show selection cleanly)
-
-        const isSharpZigzag = el.style === 'zigzag' || drawPts.some(p => p.segStyle === 'zigzag');
-        svgEl('path', {
-          d,
-          fill: 'none',
-          stroke: col,
-          'stroke-width': w,
-          'stroke-linecap': isSharpZigzag ? 'butt' : 'round',
-          'stroke-linejoin': isSharpZigzag ? 'miter' : 'round',
-          'stroke-miterlimit': 4,
-          'stroke-dasharray': el.style === 'dashed' ? `${w * 2.8} ${w * 2.4}` : 'none'
-        }, g);
+        // Subtle highlight on the active segment when editing a multi-segment line
+        if (interactive && selectedIds.size === 1 && selectedIds.has(el.id) && drawPts.length >= 3 &&
+            selectedSegIdx != null && selectedSegIdx >= 1 && selectedSegIdx < drawPts.length &&
+            (!lineDraft || lineDraft.el.id !== el.id)) {
+          const si = selectedSegIdx;
+          const hlD = `M ${drawPts[si - 1].x.toFixed(2)} ${drawPts[si - 1].y.toFixed(2)}` +
+            appendSingleSegmentPath(drawPts[si - 1], drawPts[si], segStyles[si - 1], si === drawPts.length - 1);
+          svgEl('path', {
+            d: hlD, fill: 'none', stroke: 'rgba(59,130,246,0.32)',
+            'stroke-width': w + 8, 'stroke-linecap': 'round', 'pointer-events': 'none'
+          }, uiLayer);
+        }
 
         // Tip (PlayMaker Pro dart arrow / cup-block / T-block — always locked to line endpoint)
         renderLineTip(g, tangentFrom, tipPt, el.end || 'arrow', col, w);
@@ -5385,6 +5479,14 @@
           selectedIds = new Set([hitId]);
         }
         const hitEl = card.elements.find(el => el.id === hitId);
+        const segAttr = target.getAttribute && target.getAttribute('data-seg-idx');
+        const prevSegIdx = selectedSegIdx;
+        if (hitEl && hitEl.type === 'line' && selectedIds.size === 1 && hitEl.points && hitEl.points.length >= 3) {
+          selectedSegIdx = segAttr ? Number(segAttr) : null;
+        } else {
+          selectedSegIdx = null;
+        }
+        const segChanged = prevSegIdx !== selectedSegIdx;
         const moveAllByCenter = !e.shiftKey && !e.altKey && selectedIds.size === 1 && isCenterPlayer(hitEl);
         const isGroupMove = moveAllByCenter || selectedIds.size >= 2;
         const movingEls = moveAllByCenter ? card.elements : card.elements.filter(el => selectedIds.has(el.id));
@@ -5403,12 +5505,13 @@
           pointerId: e.pointerId,
           pushedUndo: false
         };
-        if (selectionChanged) {
+        if (selectionChanged || segChanged) {
           renderCanvas();
           syncInspector();
         }
       } else {
         if (!e.shiftKey) selectedIds.clear();
+        selectedSegIdx = null;
         fieldSvg.setPointerCapture(e.pointerId);
         dragState = { kind: 'marquee', start: pt, curr: pt, pointerId: e.pointerId };
         renderCanvas();
@@ -7059,6 +7162,7 @@
     } else if (isLine) {
       document.getElementById('selLineEnd').value = first.end || 'arrow';
       const dashSel = document.getElementById('selLineDash');
+      const segTargetSel = document.getElementById('selLineSegTarget');
       const curveBtn = document.getElementById('btnToggleCurved');
       const extCurveBtn = document.getElementById('btnExtendCurve');
       const popBtn = document.getElementById('btnPopVertex');
@@ -7066,8 +7170,23 @@
       curveBtn.style.display = first.type === 'line' ? 'inline-flex' : 'none';
       extCurveBtn.style.display = first.type === 'line' ? 'inline-flex' : 'none';
       popBtn.style.display = (first.type === 'line' && first.points && first.points.length > 2) ? 'inline-flex' : 'none';
+      if (segTargetSel) {
+        if (first.type === 'line' && selectedIds.size === 1 && first.points && first.points.length >= 3) {
+          const segCount = first.points.length - 1;
+          if (selectedSegIdx != null && (selectedSegIdx < 1 || selectedSegIdx > segCount)) selectedSegIdx = null;
+          segTargetSel.innerHTML = '<option value="all">全区間</option>' +
+            Array.from({ length: segCount }, (_, i) => `<option value="${i + 1}">区間${i + 1}</option>`).join('');
+          segTargetSel.value = selectedSegIdx ? String(selectedSegIdx) : 'all';
+          segTargetSel.style.display = 'inline-block';
+        } else {
+          segTargetSel.style.display = 'none';
+        }
+      }
       if (first.type === 'line') {
-        dashSel.value = first.style || 'solid';
+        const activeStyle = (selectedIds.size === 1 && selectedSegIdx != null && first.points[selectedSegIdx])
+          ? (first.points[selectedSegIdx].segStyle || first.style || 'solid')
+          : (first.style || 'solid');
+        dashSel.value = activeStyle;
         const lastP = first.points[first.points.length - 1];
         curveBtn.classList.toggle('active', !!(first.curved || (lastP && lastP.cp)));
       }
@@ -8820,21 +8939,8 @@
         const selLines = card.elements.filter(el => selectedIds.has(el.id) && el.type === 'line' && el.points && el.points.length >= 2);
         if (selLines.length) {
           pushUndo();
-          selLines.forEach(el => {
-            el.tipPoly = null;
-            const lastIdx = el.points.length - 1;
-            const lastP = el.points[lastIdx];
-            if (seg === 'curveL' || seg === 'curveR') {
-              el.style = 'solid';
-              lastP.segStyle = null;
-              lastP.cp = null;
-              lastP.qArc = seg === 'curveR' ? 'vh' : 'hv';
-            } else {
-              el.curved = false;
-              el.style = seg;
-              el.points.forEach(p => { p.cp = null; p.segStyle = null; p.qArc = null; });
-            }
-          });
+          const useSegIdx = selectedIds.size === 1 ? selectedSegIdx : null;
+          selLines.forEach(el => applyStyleToLine(el, seg, useSegIdx));
           saveToStorage();
           renderCanvas();
           syncInspector();
@@ -8980,13 +9086,22 @@
       saveToStorage();
       renderCanvas();
     });
+    document.getElementById('selLineSegTarget')?.addEventListener('change', e => {
+      selectedSegIdx = e.target.value === 'all' ? null : Number(e.target.value);
+      renderCanvas();
+      syncInspector();
+    });
     document.getElementById('selLineDash').addEventListener('change', e => {
       pushUndo();
+      const useSegIdx = selectedIds.size === 1 ? selectedSegIdx : null;
       getCard().elements.forEach(el => {
-        if (selectedIds.has(el.id) && el.type === 'line') el.style = e.target.value;
+        if (selectedIds.has(el.id) && el.type === 'line') {
+          applyStyleToLine(el, e.target.value, useSegIdx);
+        }
       });
       saveToStorage();
       renderCanvas();
+      syncInspector();
     });
     document.getElementById('btnToggleCurved').addEventListener('click', () => {
       pushUndo();
