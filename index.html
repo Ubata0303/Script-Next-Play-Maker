@@ -7496,8 +7496,8 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
 
   const elements = Array.isArray(card.elements) ? card.elements : [];
   const zoneLayer = elSvg("g", {}, svg);
-  const lineLayer = elSvg("g", {}, svg);
   const playerLayer = elSvg("g", {}, svg);
+  const lineLayer = elSvg("g", {}, svg);
   const textLayer = elSvg("g", {}, svg);
 
   const findPlayer = id => id ? elements.find(e => e.id === id && e.type === "player") : null;

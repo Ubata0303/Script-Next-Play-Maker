@@ -3888,11 +3888,11 @@
       renderFieldBackground(svg, card, forceBw);
     }
 
-    // Layer order: Title -> Zones -> Lines/Pen -> Players -> Text -> Selection Handles
+    // Layer order: Title -> Zones -> Players -> Lines/Pen -> Text -> Selection Handles
     const titleLayer = svgEl('g', { 'data-layer': 'title' }, contentRoot);
     const zoneLayer = svgEl('g', { 'data-layer': 'zones' }, contentRoot);
-    const lineLayer = svgEl('g', { 'data-layer': 'lines' }, contentRoot);
     const playerLayer = svgEl('g', { 'data-layer': 'players' }, contentRoot);
+    const lineLayer = svgEl('g', { 'data-layer': 'lines' }, contentRoot);
     const textLayer = svgEl('g', { 'data-layer': 'texts' }, contentRoot);
     const uiLayer = interactive ? svgEl('g', { 'data-layer': 'ui' }, contentRoot) : null;
 
