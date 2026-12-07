@@ -1971,6 +1971,97 @@
     }
     .wtb-generate-btn:hover { background: #1D4ED8; }
     .wtb-generate-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .wtb-ms {
+      position: relative;
+      display: inline-block;
+      width: 100%;
+    }
+    .wtb-ms-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 10px;
+      border: 1px solid #CBD5E1;
+      border-radius: 7px;
+      background: #FFFFFF;
+      color: #0F172A;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+      min-height: 33px;
+    }
+    .wtb-ms-btn.filtered {
+      border-color: #2563EB;
+      background: #EFF6FF;
+      color: #1D4ED8;
+    }
+    .wtb-ms-btn-txt {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+    .wtb-ms-menu {
+      display: none;
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      min-width: 220px;
+      max-width: 320px;
+      max-height: 240px;
+      overflow-y: auto;
+      background: #FFFFFF;
+      border: 1px solid #CBD5E1;
+      border-radius: 9px;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.14);
+      padding: 6px;
+      z-index: 90;
+    }
+    .wtb-ms-menu.open { display: block; }
+    .wtb-ms-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 6px 6px;
+      margin-bottom: 4px;
+      border-bottom: 1px solid #E2E8F0;
+      font-size: 11px;
+      color: #64748B;
+    }
+    .wtb-ms-clear {
+      border: none;
+      background: none;
+      color: #2563EB;
+      font-weight: 700;
+      font-size: 11px;
+      cursor: pointer;
+      padding: 0;
+    }
+    .wtb-field-col label.wtb-ms-item,
+    label.wtb-ms-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 6px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: #0F172A;
+      cursor: pointer;
+      user-select: none;
+      margin-bottom: 0;
+    }
+    label.wtb-ms-item:hover { background: #F1F5F9; }
+    label.wtb-ms-item input[type="checkbox"] {
+      width: 15px;
+      height: 15px;
+      accent-color: #2563EB;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
 
     @media print {
       .global-nav, .no-print, .sc-actions, .pdf-modal-overlay, .fb-login-overlay { display: none !important; }
@@ -2294,6 +2385,10 @@
               <span>学校名（先頭に表示）</span>
               <input type="text" id="wtBlockSchool" placeholder="例: Waseda" style="width:145px;">
             </label>
+            <div style="display:inline-flex;align-items:center;gap:8px;">
+              <span style="font-size:12.5px;font-weight:700;color:#334155;white-space:nowrap;">対象試合（全体）</span>
+              <div class="wtb-ms" id="wtbGlobalGameMs" style="width:220px;"></div>
+            </div>
             <span id="wtBlockDataCount" style="font-size:12.5px;font-weight:700;color:#059669;"></span>
           </div>
           <button type="button" class="wtb-btn danger" onclick="wtBlockClearAllBlocks()">🗑️ ブロックを一括クリア</button>
@@ -6594,6 +6689,7 @@ const WTB_PATTERN_KEY = "hudlScriptPatterns_v1";
 const WTB_BLOCK_DEFAULTS = {
   depth: "1st",
   plays: 1,
+  games: [],
   hash: "Any",
   down: "Any",
   playType: "Any",
@@ -6605,8 +6701,9 @@ const WTB_BLOCK_DEFAULTS = {
 
 const WTB_STATE = {
   mode: "block", // "block" | "auto"
+  globalGames: [],
   blocks: [
-    { depth: "1st", plays: 1, hash: "R", down: "Any", playType: "Any", distMin: 0, distMax: 0, yardMin: 0, yardMax: 0 }
+    { depth: "1st", plays: 1, games: [], hash: "R", down: "Any", playType: "Any", distMin: 0, distMax: 0, yardMin: 0, yardMax: 0 }
   ],
   patterns: [],
   selectedPatternId: "",
@@ -6692,17 +6789,133 @@ function wtBlockSubscribeCloudPatterns() {
     });
 }
 
-function wtBlockRefreshHeader() {
+function wtBlockGetAllGames() {
+  const offPlays = RAW_DATA.filter(p => !p.odk || p.odk === "O");
+  return [...new Set(offPlays.map(p => String(p.game || "").trim()).filter(Boolean))].sort();
+}
+
+function wtBlockBuildGameMsHtml(scopeKey, selectedArr, allGames, emptyLabel) {
+  const selSet = new Set(Array.isArray(selectedArr) ? selectedArr : []);
+  const activeGames = allGames.filter(g => selSet.has(g));
+  let btnLabel = emptyLabel;
+  if (activeGames.length === 1) btnLabel = activeGames[0];
+  else if (activeGames.length > 1) btnLabel = `${activeGames.length}試合を選択中`;
+  const isFiltered = activeGames.length > 0;
+  const itemsHtml = allGames.length
+    ? allGames.map(g => {
+        const checked = selSet.has(g) ? "checked" : "";
+        return `<label class="wtb-ms-item" onclick="event.stopPropagation()">
+          <input type="checkbox" ${checked} onchange="wtBlockToggleGame('${scopeKey}', '${escapeJs(g)}', this.checked)">
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(g)}">${escapeHtml(g)}</span>
+        </label>`;
+      }).join("")
+    : `<div style="padding:8px;font-size:12px;color:#64748B;">試合データがありません</div>`;
+
+  return `
+    <button type="button" class="wtb-ms-btn ${isFiltered ? "filtered" : ""}" onclick="wtBlockToggleGameMenu(this, event)">
+      <span class="wtb-ms-btn-txt">${escapeHtml(btnLabel)}</span>
+      <span style="font-size:10px;opacity:0.7;">▾</span>
+    </button>
+    <div class="wtb-ms-menu" data-wtb-menu="${scopeKey}" onclick="event.stopPropagation()">
+      <div class="wtb-ms-top">
+        <span>複数選択可（未選択＝全試合）</span>
+        <button type="button" class="wtb-ms-clear" onclick="wtBlockClearGames('${scopeKey}')">全解除</button>
+      </div>
+      ${itemsHtml}
+    </div>
+  `;
+}
+
+window.wtBlockToggleGameMenu = function(btn, e) {
+  if (e) e.stopPropagation();
+  const menu = btn.nextElementSibling;
+  const wasOpen = menu && menu.classList.contains("open");
+  document.querySelectorAll(".wtb-ms-menu.open").forEach(m => m.classList.remove("open"));
+  if (menu && !wasOpen) menu.classList.add("open");
+};
+
+window.wtBlockToggleGame = function(scopeKey, gameName, isChecked) {
+  const applyToArr = arr => {
+    const set = new Set(Array.isArray(arr) ? arr : []);
+    if (isChecked) set.add(gameName);
+    else set.delete(gameName);
+    return [...set];
+  };
+  if (scopeKey === "global") {
+    WTB_STATE.globalGames = applyToArr(WTB_STATE.globalGames);
+    wtBlockRefreshHeader(true);
+  } else {
+    const idx = Number(scopeKey);
+    if (WTB_STATE.blocks[idx]) {
+      WTB_STATE.blocks[idx].games = applyToArr(WTB_STATE.blocks[idx].games);
+      wtBlockRefreshSingleGameMs(idx, true);
+    }
+  }
+};
+
+window.wtBlockClearGames = function(scopeKey) {
+  if (scopeKey === "global") {
+    WTB_STATE.globalGames = [];
+    wtBlockRefreshHeader(true);
+  } else {
+    const idx = Number(scopeKey);
+    if (WTB_STATE.blocks[idx]) {
+      WTB_STATE.blocks[idx].games = [];
+      wtBlockRefreshSingleGameMs(idx, true);
+    }
+  }
+};
+
+function wtBlockRefreshSingleGameMs(idx, keepOpen = false) {
+  const wrap = document.getElementById(`wtbBlockGameMs_${idx}`);
+  if (!wrap || !WTB_STATE.blocks[idx]) return;
+  const allGames = wtBlockGetAllGames();
+  wrap.innerHTML = wtBlockBuildGameMsHtml(String(idx), WTB_STATE.blocks[idx].games || [], allGames, "全体設定に従う（指定なし）");
+  if (keepOpen) {
+    const menu = wrap.querySelector(".wtb-ms-menu");
+    if (menu) menu.classList.add("open");
+  }
+}
+
+document.addEventListener("click", () => {
+  document.querySelectorAll(".wtb-ms-menu.open").forEach(m => m.classList.remove("open"));
+});
+
+function wtBlockRefreshHeader(keepGlobalMenuOpen = false) {
   const cntEl = document.getElementById("wtBlockDataCount");
   const genBtn = document.getElementById("wtbGenerateBtn");
   const offPlays = RAW_DATA.filter(p => !p.odk || p.odk === "O");
-  if (cntEl) {
-    cntEl.textContent = offPlays.length
-      ? `✓ 読込済データ: ${offPlays.length}件のプレー`
-      : "※「1. インポート」でExcelを読み込むと生成できます";
-    cntEl.style.color = offPlays.length ? "#059669" : "#64748B";
+  const allGames = wtBlockGetAllGames();
+  const validGlobal = (WTB_STATE.globalGames || []).filter(g => allGames.includes(g));
+  WTB_STATE.globalGames = validGlobal;
+  const globalSet = new Set(validGlobal);
+  const activePlays = globalSet.size > 0 ? offPlays.filter(p => globalSet.has(String(p.game || "").trim())) : offPlays;
+
+  const globalWrap = document.getElementById("wtbGlobalGameMs");
+  if (globalWrap) {
+    globalWrap.innerHTML = wtBlockBuildGameMsHtml("global", validGlobal, allGames, "すべての試合（指定なし）");
+    if (keepGlobalMenuOpen) {
+      const m = globalWrap.querySelector(".wtb-ms-menu");
+      if (m) m.classList.add("open");
+    }
   }
-  if (genBtn) genBtn.disabled = offPlays.length === 0;
+
+  if (cntEl) {
+    if (!offPlays.length) {
+      cntEl.textContent = "※「1. インポート」でExcelを読み込むと生成できます";
+      cntEl.style.color = "#64748B";
+    } else if (globalSet.size > 0) {
+      cntEl.textContent = `✓ 読込済データ: ${activePlays.length}件 / ${offPlays.length}件のプレー`;
+      cntEl.style.color = activePlays.length ? "#2563EB" : "#DC2626";
+    } else {
+      cntEl.textContent = `✓ 読込済データ: ${offPlays.length}件のプレー`;
+      cntEl.style.color = "#059669";
+    }
+  }
+  if (genBtn) genBtn.disabled = activePlays.length === 0;
+  if (!keepGlobalMenuOpen) {
+    WTB_STATE.blocks.forEach((_, idx) => wtBlockRefreshSingleGameMs(idx, false));
+  }
 }
 
 function wtBlockClone(obj) {
@@ -6768,7 +6981,8 @@ function wtBlockRenderCopiedBanner() {
         Down: <b>${c.down === "Any" ? "指定なし" : escapeHtml(c.down)}</b> ／
         Play Type: <b>${c.playType === "Any" ? "指定なし" : escapeHtml(c.playType)}</b> ／
         Distance: <b>${c.distMin || 0}〜${c.distMax || 0}yd</b> ／
-        Ball On: <b>${c.yardMin || 0}〜${c.yardMax || 0}yd</b>
+        Ball On: <b>${c.yardMin || 0}〜${c.yardMax || 0}yd</b> ／
+        対象試合: <b>${(c.games && c.games.length) ? escapeHtml(c.games.join(", ")) : "指定なし"}</b>
         <span style="font-size:11.5px;color:#B45309;margin-left:6px;">（※貼り付け時はデプス・プレイ数は変わりません）</span>
       </div>
       <button type="button" class="wtb-btn" style="padding:3px 9px;font-size:11.5px;" onclick="wtBlockClearCopied()">クリア</button>
@@ -6784,6 +6998,7 @@ function wtBlockRenderBlocks() {
 
   const hasCopied = !!WTB_STATE.copiedConditions;
   const canApplyAll = WTB_STATE.blocks.length > 1;
+  const allGames = wtBlockGetAllGames();
 
   box.innerHTML = WTB_STATE.blocks.map((b, i) => `
     <div class="wtb-block-card">
@@ -6803,6 +7018,8 @@ function wtBlockRenderBlocks() {
           <input type="text" class="wtb-input" value="${escapeHtml(b.depth)}" placeholder="例: 1st" oninput="wtBlockUpdateField(${i}, 'depth', this.value)">
           <label>プレイ数</label>
           <input type="number" class="wtb-input" min="1" value="${b.plays}" oninput="wtBlockUpdateField(${i}, 'plays', Math.max(1, Number(this.value) || 1))">
+          <label>対象試合 <span class="wtb-hint">*複数選択可</span></label>
+          <div class="wtb-ms" id="wtbBlockGameMs_${i}">${wtBlockBuildGameMsHtml(String(i), b.games || [], allGames, "全体設定に従う（指定なし）")}</div>
         </div>
         <div class="wtb-field-col">
           <label>Hash</label>
@@ -6948,7 +7165,7 @@ window.wtBlockRemove = function(idx) {
 
 window.wtBlockClearAllBlocks = function() {
   if (!confirm("すべてのブロックをクリアして初期状態（1ブロック）に戻しますか？")) return;
-  WTB_STATE.blocks = [{ depth: "1st", plays: 1, hash: "R", down: "Any", playType: "Any", distMin: 0, distMax: 0, yardMin: 0, yardMax: 0 }];
+  WTB_STATE.blocks = [{ depth: "1st", plays: 1, games: [], hash: "R", down: "Any", playType: "Any", distMin: 0, distMax: 0, yardMin: 0, yardMax: 0 }];
   WTB_STATE.generatedScript = [];
   wtBlockRenderBlocks();
   wtBlockRenderResult();
@@ -6958,6 +7175,7 @@ window.wtBlockCopyCond = function(idx) {
   const b = WTB_STATE.blocks[idx];
   if (!b) return;
   WTB_STATE.copiedConditions = {
+    games: [...(b.games || [])],
     hash: b.hash,
     down: b.down,
     playType: b.playType,
@@ -6980,6 +7198,7 @@ window.wtBlockPasteCond = function(idx) {
   const b = WTB_STATE.blocks[idx];
   const c = WTB_STATE.copiedConditions;
   if (!b || !c) return;
+  b.games = [...(c.games || [])];
   b.hash = c.hash;
   b.down = c.down;
   b.playType = c.playType;
@@ -6995,6 +7214,7 @@ window.wtBlockApplyAll = function(srcIdx) {
   WTB_STATE.blocks.forEach((b, i) => {
     if (i !== srcIdx) {
       const c = WTB_STATE.copiedConditions;
+      b.games = [...(c.games || [])];
       b.hash = c.hash;
       b.down = c.down;
       b.playType = c.playType;
@@ -7143,9 +7363,18 @@ function wtBlockShuffle(arr) {
 }
 
 window.wtBlockGenerate = function() {
-  const offPlays = RAW_DATA.filter(p => !p.odk || p.odk === "O");
-  if (!offPlays.length) {
+  const allOffPlays = RAW_DATA.filter(p => !p.odk || p.odk === "O");
+  if (!allOffPlays.length) {
     alert("まず「1. インポート」でExcelデータを読み込んでください。");
+    return;
+  }
+
+  const globalGameSet = new Set(WTB_STATE.globalGames || []);
+  const offPlays = globalGameSet.size > 0
+    ? allOffPlays.filter(p => globalGameSet.has(String(p.game || "").trim()))
+    : allOffPlays;
+  if (!offPlays.length) {
+    alert("「対象試合（全体）」で選択した試合にオフェンスプレーが見つかりません。");
     return;
   }
 
@@ -7156,8 +7385,10 @@ window.wtBlockGenerate = function() {
 
   for (let i = 0; i < WTB_STATE.blocks.length; i++) {
     const block = WTB_STATE.blocks[i];
+    const blockGameSet = new Set(Array.isArray(block.games) ? block.games : []);
     const filtered = indexedPlays.filter(({ p, pid }) => {
       if (usedIds.has(pid)) return false;
+      if (blockGameSet.size > 0 && !blockGameSet.has(String(p.game || "").trim())) return false;
 
       if (block.hash !== "Any") {
         const h = String(p.hash || "").trim().toUpperCase();
