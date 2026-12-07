@@ -7742,10 +7742,10 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
       stroke: "#000000", "stroke-width": 2.0
     }, nbGroup);
     const hdr = elSvg("text", {
-      x: NOTE_MID_X + 10, y: NOTE_BOX_TOP + 8, fill: "#0f172a",
+      x: NOTE_MID_X + 10, y: NOTE_BOX_TOP + 8 + 15 * 0.88, fill: "#0f172a",
       "font-size": 15, "font-weight": 900,
       "font-family": 'Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif',
-      "text-anchor": "start", "dominant-baseline": "hanging"
+      "text-anchor": "start", "dominant-baseline": "alphabetic"
     }, nbGroup);
     hdr.textContent = "Scout Team";
 
@@ -7759,10 +7759,10 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
       const lines = clean.split("\n");
       const lineH = sz * 1.18;
       const tEl = elSvg("text", {
-        x: tx, y: ty, fill: col,
+        x: tx, y: ty + sz * 0.88, fill: col,
         "font-size": sz, "font-weight": bold ? 800 : 600,
         "font-family": 'Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif',
-        "text-anchor": "start", "dominant-baseline": "hanging"
+        "text-anchor": "start", "dominant-baseline": "alphabetic"
       }, nbGroup);
       if (lines.length <= 1) {
         tEl.textContent = lines[0] || "";
