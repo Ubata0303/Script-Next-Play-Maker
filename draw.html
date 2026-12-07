@@ -2576,6 +2576,7 @@
             <div style="font-size:11px;color:var(--text-muted);" id="cloudSyncStatus">試合を選択するか、新しく保存してください</div>
           </div>
           <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button class="btn sm" id="btnCloudFixBlueToGreen" title="過去に取り込んだアイコン・文字の青を緑へ一括修復">🎨 青→緑 一括修復</button>
             <button class="btn sm" id="btnCloudSyncTemplates" title="現在のテンプレート一覧をチーム全体へ同期">📤 テンプレ共有</button>
             <button class="btn sm" id="btnCloudChangeName">名前変更</button>
             <button class="btn sm danger" id="btnCloudLogout">ログアウト</button>
@@ -6965,10 +6966,10 @@
   function parseFbdColor(code, usePaletteIndex = false) {
     const c = Number(code);
     if (usePaletteIndex) {
-      // PlayMaker Pro palette index used by Players (OC/DC) and Text (CS): 1=Black, 3=Red, 4=Blue, 5=Green, 6=Orange
+      // PlayMaker Pro palette index used by Players (OC/DC) and Text (CS): 1=Black, 3=Red, 4=Green, 5=Blue, 6=Orange
       if (c === 3 || c === 2) return '#dc2626';
-      if (c === 4) return '#2563eb';
-      if (c === 5) return '#16a34a';
+      if (c === 4) return '#16a34a';
+      if (c === 5) return '#2563eb';
       if (c === 6) return '#ea580c';
       return '#111827';
     }
@@ -10661,6 +10662,89 @@
         await importFbdToSpecificGame(file, target);
       }
       e.target.value = '';
+    });
+    document.getElementById('btnCloudFixBlueToGreen')?.addEventListener('click', async () => {
+      if (!fbDb || !cloudUser) return;
+      if (!confirm('クラウド上のすべての対戦校・試合データについて、アイコンと文字の「青」を「緑」に一括修復しますか？')) return;
+      const btn = document.getElementById('btnCloudFixBlueToGreen');
+      const origText = btn ? btn.textContent : '';
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ 修復中...'; }
+      try {
+        const wsList = workspacesCache.length
+          ? workspacesCache
+          : (await fbDb.collection('workspaces').get()).docs.map(d => ({ id: d.id }));
+        let fixedCards = 0;
+        let fixedEls = 0;
+        const now = Date.now();
+        for (const ws of wsList) {
+          const wsRef = fbDb.collection('workspaces').doc(ws.id);
+          const snap = await wsRef.collection('drawings').get();
+          const updates = [];
+          snap.docs.forEach(doc => {
+            const d = doc.data() || {};
+            if (!Array.isArray(d.elements)) return;
+            let changed = false;
+            const newEls = d.elements.map(el => {
+              if ((el.type === 'player' || el.type === 'text') && String(el.color || '').toLowerCase() === '#2563eb') {
+                changed = true;
+                fixedEls++;
+                return { ...el, color: '#16a34a' };
+              }
+              return el;
+            });
+            if (changed) {
+              fixedCards++;
+              updates.push({ ref: doc.ref, id: doc.id, newEls });
+              if (ws.id === selectedWsId && wsDrawingsMap.has(doc.id)) {
+                const cur = wsDrawingsMap.get(doc.id);
+                if (cur) cur.elements = newEls;
+              }
+              const mem = wsMemoryCache.get(ws.id);
+              if (mem && mem.drawings && mem.drawings.has(doc.id)) {
+                const mCur = mem.drawings.get(doc.id);
+                if (mCur) mCur.elements = newEls;
+              }
+            }
+          });
+          for (let i = 0; i < updates.length; i += 350) {
+            const batch = fbDb.batch();
+            updates.slice(i, i + 350).forEach(u => {
+              batch.update(u.ref, {
+                elements: u.newEls,
+                _updatedAt: now,
+                _updatedBy: getCloudUserName(),
+                _clientId: CLIENT_ID
+              });
+            });
+            await batch.commit();
+          }
+        }
+        // Also update currently open canvas cards immediately
+        let localChanged = false;
+        (state.cards || []).forEach(c => {
+          (c.elements || []).forEach(el => {
+            if ((el.type === 'player' || el.type === 'text') && String(el.color || '').toLowerCase() === '#2563eb') {
+              el.color = '#16a34a';
+              localChanged = true;
+            }
+          });
+          if (localChanged) {
+            lastSyncedCardJson.set(c.id, JSON.stringify(stripCardForCloud(c)));
+          }
+        });
+        if (localChanged) {
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+          renderCanvas();
+          renderDeckList();
+        }
+        renderCloudGameLibrary();
+        alert(`一括修復が完了しました！\n対象カード: ${fixedCards}枚（計 ${fixedEls}箇所を青→緑に修正）`);
+      } catch (err) {
+        console.error('Color fix error:', err);
+        alert('修復中にエラーが発生しました: ' + (err.message || err));
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = origText; }
+      }
     });
     document.getElementById('btnCloudSyncTemplates')?.addEventListener('click', () => pushSharedTemplates(false));
     document.getElementById('btnCloudLeaveRoom')?.addEventListener('click', () => leaveCloudRoom(true));
