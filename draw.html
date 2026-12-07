@@ -4621,11 +4621,11 @@
   function findDirectHitPlayer(pt) {
     const card = getCard();
     let best = null, bestD = Infinity;
+    const centerSnapR = 5;
     for (const el of card.elements) {
       if (el.type !== 'player') continue;
-      const hitR = el.shape === 'text' ? 14 : (el.size || OFF_ICON_R) + 2;
       const d = Math.hypot(el.x - pt.x, el.y - pt.y);
-      if (d <= hitR && d < bestD) { bestD = d; best = el; }
+      if (d <= centerSnapR && d < bestD) { bestD = d; best = el; }
     }
     return best;
   }
