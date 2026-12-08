@@ -4,27 +4,21 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Scout Live Report</title>
-  <!-- SheetJS (Local file first, CDN fallback, plus xlsx-js-style for styled Excel export) -->
+  <!-- SheetJS (Local file first, CDN fallback) -->
   <script src="xlsx.full.min.js"></script>
   <script>
     if (typeof XLSX === 'undefined') {
       document.write('<script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"><\/script>');
     }
   </script>
-  <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-  <!-- PDF.js for diagram PDF indexing & popup rendering -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script>
-    if (typeof pdfjsLib !== 'undefined') {
-      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-    }
-  </script>
-  <!-- pdf-lib for lossless diagram PDF extraction & merging -->
-  <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
-  <!-- Firebase Compat SDK (works on both HTTPS and file:// Safari) -->
+  <!-- Firebase Compat SDK (load before optional export/PDF CDNs so login never stalls) -->
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+  <!-- Optional Export/PDF CDNs (async so slow CDNs never block app startup or Firebase) -->
+  <script async src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+  <script async src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" onload="if(typeof pdfjsLib!=='undefined'){pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';if(typeof PDF_STORE!=='undefined'&&Array.isArray(PDF_STORE.files)){PDF_STORE.files.forEach(function(e){if(e&&e.error==='PDF.js未読込'&&typeof indexPdfFile==='function')indexPdfFile(e);});}}"></script>
+  <script async src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
   <style>
     :root {
       --bg: #F8FAFC;
@@ -5302,7 +5296,10 @@ function pbReorderHistoryRow(histId, fromRowIdx, toRowIdx, insertAbove) {
   if (!insertAbove) targetIdx += 1;
   targetIdx = Math.max(0, Math.min(entry.rows.length, targetIdx));
   entry.rows.splice(targetIdx, 0, moved);
-  entry.rows.forEach((r, i) => { r.no = i + 1; });
+  entry.rows.forEach((r, i) => {
+    r.no = i + 1;
+    if (typeof getDepthForIndex === "function") r.depth = getDepthForIndex(i);
+  });
 
   if (typeof isCloudActive === "function" && isCloudActive()) {
     cloudSaveHistoryEntry(entry);
@@ -6329,11 +6326,25 @@ function showCloudUsageDetail() {
   );
 }
 
+function withCloudTimeout(promise, ms, label) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label || "通信"}がタイムアウトしました（${Math.round(ms / 1000)}秒）`)), ms);
+    })
+  ]).finally(() => clearTimeout(timer));
+}
+
 async function loadWorkspacesAndOpen() {
   if (!CLOUD_STATE.db || !CLOUD_STATE.user) return;
   beginCloudSync("⏳ 読み込み中...");
   try {
-    const snap = await CLOUD_STATE.db.collection("workspaces").orderBy("createdAt", "asc").get();
+    const snap = await withCloudTimeout(
+      CLOUD_STATE.db.collection("workspaces").orderBy("createdAt", "asc").get(),
+      15000,
+      "ワークスペース一覧の取得"
+    );
     CLOUD_STATE.workspaces = snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
 
     if (!CLOUD_STATE.workspaces.length) {
@@ -6358,7 +6369,9 @@ async function loadWorkspacesAndOpen() {
   } catch (err) {
     console.error("Workspace load error:", err);
     endCloudSync(true);
-    alert("クラウドデータの読み込みに失敗しました: " + (err.message || err));
+    if (confirm("クラウドデータの読み込みがタイムアウトまたは失敗しました。\n再試行しますか？\n\n詳細: " + (err.message || err))) {
+      loadWorkspacesAndOpen();
+    }
   }
 }
 
@@ -6426,7 +6439,7 @@ async function switchWorkspace(wsId) {
   try {
     const wsRef = CLOUD_STATE.db.collection("workspaces").doc(wsId);
     const [docSnap, localCache, cachedDrawings] = await Promise.all([
-      wsRef.get(),
+      withCloudTimeout(wsRef.get(), 15000, "データ読込"),
       idbGet("ws_cache_" + wsId),
       idbGet("ws_drawings_" + wsId)
     ]);
