@@ -2778,6 +2778,13 @@ async function parseExcelFileToPlays(file) {
       d[EXCEL_MAP[col]] = v;
     }
 
+    // Capture HASH(D) with priority over HASH (fallback to HASH if empty or absent)
+    const hashDIdx = head.findIndex(h => h.replace(/\s+/g, "") === "HASH(D)");
+    if (hashDIdx >= 0 && r[hashDIdx] != null) {
+      const hdVal = String(r[hashDIdx]).trim();
+      if (hdVal !== "") d.hash = hdVal;
+    }
+
     // Capture PLAY TYPE (D) for RPO filtering (ignore spaces in header name)
     const ptDIdx = head.findIndex(h => h.replace(/\s+/g, "") === "PLAYTYPE(D)");
     if (ptDIdx >= 0 && r[ptDIdx] != null) {
@@ -4418,7 +4425,7 @@ const PB_MS_CONFIG = {
     { value: "1-3", label: "1-3" }, { value: "4-6", label: "4-6" }, { value: "7+", label: "7+" }
   ]},
   hash:      { btnId: "pbMsHashBtn",      menuId: "pbMsHashMenu",      options: [
-    { value: "L", label: "L" }, { value: "M", label: "M" }, { value: "R", label: "R" }
+    { value: "L", label: "L" }, { value: "ML", label: "ML" }, { value: "M", label: "M" }, { value: "MR", label: "MR" }, { value: "R", label: "R" }
   ]},
   type:      { btnId: "pbMsTypeBtn",      menuId: "pbMsTypeMenu",      options: [
     { value: "Run", label: "Run" }, { value: "Pass", label: "Pass" }
@@ -7026,7 +7033,7 @@ function wtBlockRenderCopiedBanner() {
     <div class="wtb-copied-bar">
       <div>
         <strong>📋 コピー中の条件：</strong>
-        Hash: <b>${c.hash === "Any" ? "指定なし" : escapeHtml(c.hash)}</b> ／
+        Hash: <b>${c.hash === "Any" ? "指定なし" : (c.hash === "L_ONLY" ? "Lのみ" : (c.hash === "R_ONLY" ? "Rのみ" : escapeHtml(c.hash)))}</b> ／
         Down: <b>${c.down === "Any" ? "指定なし" : escapeHtml(c.down)}</b> ／
         Play Type: <b>${c.playType === "Any" ? "指定なし" : escapeHtml(c.playType)}</b> ／
         Distance: <b>${c.distMin || 0}〜${c.distMax || 0}yd</b> ／
@@ -7074,9 +7081,13 @@ function wtBlockRenderBlocks() {
           <label>Hash</label>
           <select class="wtb-select" onchange="wtBlockUpdateField(${i}, 'hash', this.value)">
             <option value="Any" ${b.hash === "Any" ? "selected" : ""}>指定なし</option>
-            <option value="R" ${b.hash === "R" ? "selected" : ""}>R（M含む）</option>
             <option value="L" ${b.hash === "L" ? "selected" : ""}>L（M含む）</option>
+            <option value="L_ONLY" ${b.hash === "L_ONLY" ? "selected" : ""}>Lのみ</option>
+            <option value="ML" ${b.hash === "ML" ? "selected" : ""}>ML</option>
             <option value="M" ${b.hash === "M" ? "selected" : ""}>Mのみ</option>
+            <option value="MR" ${b.hash === "MR" ? "selected" : ""}>MR</option>
+            <option value="R" ${b.hash === "R" ? "selected" : ""}>R（M含む）</option>
+            <option value="R_ONLY" ${b.hash === "R_ONLY" ? "selected" : ""}>Rのみ</option>
           </select>
           <label>Down</label>
           <select class="wtb-select" onchange="wtBlockUpdateField(${i}, 'down', this.value)">
@@ -7446,6 +7457,10 @@ window.wtBlockGenerate = function() {
           if (h !== "R" && !isMiddle) return false;
         } else if (block.hash === "L") {
           if (h !== "L" && !isMiddle) return false;
+        } else if (block.hash === "R_ONLY") {
+          if (h !== "R") return false;
+        } else if (block.hash === "L_ONLY") {
+          if (h !== "L") return false;
         } else if (block.hash === "M") {
           if (!isMiddle) return false;
         } else if (h !== block.hash) {

@@ -2718,7 +2718,9 @@
   const YARD_PX = BAND_H / 5;  // 1 yard = 18.05px
   const HASH_X = {
     L: 474.06,                 // 118.52mm (PDF x=306.5pt)
+    ML: 534.03,
     M: 594.00,                 // 148.50mm (exact page center)
+    MR: 653.97,
     R: 713.94                  // 178.49mm (PDF x=476.5pt)
   };
   const NUM_X_L = 261.69;      // 65.42mm (PDF left box center)
@@ -8216,6 +8218,8 @@
         if (!row || !row.some(Boolean)) continue;
         const o = {};
         headers.forEach((h, i) => { if (h) o[h] = cleanCellStr(row[i] || ''); });
+        const hashDKey = Object.keys(o).find(k => k.replace(/\s+/g, '') === 'HASH(D)');
+        if (hashDKey && o[hashDKey]) o['HASH'] = o[hashDKey];
         if (o['PERSONNEL'] && /^\d$/.test(o['PERSONNEL'])) o['PERSONNEL'] = '0' + o['PERSONNEL'];
         if (o['PERSONEL'] && /^\d$/.test(o['PERSONEL'])) o['PERSONEL'] = '0' + o['PERSONEL'];
         const hasAny = o['OFF FORM'] || o['OFF PLAY'] || o['DEF FRONT'] || o['COVERAGE'] || o['BLITZ'];
