@@ -5043,12 +5043,14 @@ function savePracticeHistoryList(list) {
 function savePracticeHistoryEntry(dateStr, memo, rows, overwriteId = null) {
   const sRun = rows.filter(r => r.type === "Run").length;
   const sPass = rows.filter(r => r.type === "Pass").length;
+  const prevEntry = overwriteId ? loadPracticeHistory().find(e => e.id === overwriteId) : null;
   const entry = {
     id: overwriteId || (Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
     date: dateStr,
     memo: memo,
     runCount: sRun,
     passCount: sPass,
+    ...(prevEntry && prevEntry.customDrawings ? { customDrawings: prevEntry.customDrawings } : {}),
     rows: rows.map(r => ({
       no: r.no,
       depth: r.depth,
@@ -5191,7 +5193,7 @@ function buildHistoryFileName(entry, ext) {
 window.pbDownloadHistoryPdf = function(id, btn) {
   const entry = loadPracticeHistory().find(e => e.id === id);
   if (!entry) return;
-  downloadPdfFromRows(entry.rows || [], buildHistoryFileName(entry, "pdf"), btn);
+  downloadPdfFromRows(entry.rows || [], buildHistoryFileName(entry, "pdf"), btn, entry);
 };
 
 window.pbDownloadHistoryFbd = function(id) {
@@ -5267,10 +5269,13 @@ function renderPracticeHistory() {
                       if (m) ballDisp = formatPracticeBallOn(null, m[1]);
                     }
                     const srcKey = r.src || String(r.formatted || "").split("/")[0].trim();
-                    const hasDraw = typeof matchDrawingCard === "function" && !!matchDrawingCard(srcKey);
+                    const histCards = typeof matchDrawingCardsForHistory === "function" ? matchDrawingCardsForHistory(srcKey, e) : [];
+                    const hasDraw = histCards.length > 0;
+                    const hasCustom = !!(e.customDrawings && histCards.some(lc => e.customDrawings[lc.id]));
                     const pdfPages = typeof matchPdfPages === "function" ? matchPdfPages(srcKey) : [];
+                    const customBadge = hasCustom ? `<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#DBEAFE;color:#1D4ED8;font-size:10.5px;font-weight:700;vertical-align:middle;">📝 編集済</span>` : "";
                     const formattedCell = (hasDraw || pdfPages.length > 0)
-                      ? `<button type="button" class="pb-src-link" style="font-size:12px;" onclick="openPdfModal('${escapeJs(srcKey)}')" title="${hasDraw ? "クリックして最新の作図を表示・編集" : `クリックしてプレー図を表示（${pdfPages.length}ページ）`}">${escapeHtml(r.formatted)}</button>`
+                      ? `<button type="button" class="pb-src-link" style="font-size:12px;" onclick="openPdfModal('${escapeJs(srcKey)}', '${escapeJs(e.id)}')" title="${hasDraw ? "クリックしてこのスクリプト専用の絵を表示・編集（元の絵には影響しません）" : `クリックしてプレー図を表示（${pdfPages.length}ページ）`}">${escapeHtml(r.formatted)}</button>${customBadge}`
                       : `${escapeHtml(r.formatted)}`;
                     return `
                     <tr>
@@ -5516,12 +5521,13 @@ function countPdfMatchesForRows(rows) {
   return { matchedRows, totalPages };
 }
 
-async function downloadPdfFromRows(rows, fileName, btn = null) {
+async function downloadPdfFromRows(rows, fileName, btn = null, historyEntry = null) {
   if (!Array.isArray(rows) || !rows.length) {
     alert("出力対象のスクリプトがありません。");
     return;
   }
-  const hasAnyDrawings = typeof DRAWING_STORE !== "undefined" && DRAWING_STORE.list.length > 0;
+  const hasAnyCustom = !!(historyEntry && historyEntry.customDrawings && Object.keys(historyEntry.customDrawings).length > 0);
+  const hasAnyDrawings = hasAnyCustom || (typeof DRAWING_STORE !== "undefined" && DRAWING_STORE.list.length > 0);
   if (!PDF_STORE.files.length && !hasAnyDrawings) {
     alert("図面データがありません。「5. プレー作図」で作図するか、「1. インポート」で図面PDFを取り込んでください。");
     return;
@@ -5544,7 +5550,9 @@ async function downloadPdfFromRows(rows, fileName, btn = null) {
 
     for (const r of rows) {
       const srcKey = r.src || String(r.formatted || "").split("/")[0].trim();
-      const liveCards = typeof matchDrawingCards === "function" ? matchDrawingCards(srcKey) : [];
+      const liveCards = historyEntry && typeof matchDrawingCardsForHistory === "function"
+        ? matchDrawingCardsForHistory(srcKey, historyEntry)
+        : (typeof matchDrawingCards === "function" ? matchDrawingCards(srcKey) : []);
       if (liveCards.length) {
         for (let ci = 0; ci < liveCards.length; ci++) {
           const liveCard = liveCards[ci];
@@ -5618,14 +5626,33 @@ window.downloadScriptPdf = async function(mode = "practice", btn = null) {
 
 let pdfModalRenderSeq = 0;
 
-window.openPdfModal = async function(srcText) {
+window.pbResetHistoryDrawing = async function(histId, cardId, srcText) {
+  if (!histId || !cardId) return;
+  if (!confirm("この保存済みスクリプト専用の編集内容を破棄して、元のマスター図面に戻しますか？")) return;
+  const list = loadPracticeHistory();
+  const entry = list.find(e => e.id === histId);
+  if (!entry || !entry.customDrawings || !entry.customDrawings[cardId]) return;
+  delete entry.customDrawings[cardId];
+  if (typeof isCloudActive === "function" && isCloudActive()) {
+    cloudSaveHistoryEntry(entry);
+  } else {
+    savePracticeHistoryList(list);
+  }
+  if (typeof renderPracticeHistory === "function") renderPracticeHistory();
+  openPdfModal(srcText, histId);
+};
+
+window.openPdfModal = async function(srcText, histId = null) {
   const overlay = document.getElementById("pdfModalOverlay");
   const titleEl = document.getElementById("pdfModalTitle");
   const badgeEl = document.getElementById("pdfModalBadge");
   const bodyEl = document.getElementById("pdfModalBody");
   if (!overlay || !bodyEl) return;
 
-  const liveCards = typeof matchDrawingCards === "function" ? matchDrawingCards(srcText) : [];
+  const histEntry = histId ? loadPracticeHistory().find(e => e.id === histId) : null;
+  const liveCards = histEntry && typeof matchDrawingCardsForHistory === "function"
+    ? matchDrawingCardsForHistory(srcText, histEntry)
+    : (typeof matchDrawingCards === "function" ? matchDrawingCards(srcText) : []);
   const pages = matchPdfPages(srcText);
   if (!liveCards.length && !pages.length) return;
 
@@ -5637,18 +5664,29 @@ window.openPdfModal = async function(srcText) {
     const baseTitle = typeof buildFreshDrawingTitle === "function"
       ? buildFreshDrawingTitle(srcText, liveCards[0])
       : (liveCards[0].titleLine || srcText);
-    badgeEl.textContent = liveCards.length > 1
-      ? `🎨 最新作図 ${liveCards.length}枚（並べて表示）`
-      : "🎨 最新作図 (自動同期)";
+    if (histEntry) {
+      badgeEl.textContent = `📅 スクリプト専用（${histEntry.date || ""}）※元の絵には反映されません`;
+    } else {
+      badgeEl.textContent = liveCards.length > 1
+        ? `🎨 最新作図 ${liveCards.length}枚（並べて表示）`
+        : "🎨 最新作図 (自動同期)";
+    }
     const gridClass = liveCards.length >= 2 ? "pdf-pages-grid multi" : "pdf-pages-grid single";
     bodyEl.innerHTML = `<div class="${gridClass}">
       ${liveCards.map((lc, idx) => {
-        const editUrl = typeof buildDrawEditUrl === "function" ? buildDrawEditUrl(srcText, lc) : "draw.html";
+        const editUrl = typeof buildDrawEditUrl === "function" ? buildDrawEditUrl(srcText, lc, histId) : "draw.html";
+        const isCustom = !!(histEntry && histEntry.customDrawings && histEntry.customDrawings[lc.id]);
+        const resetBtnHtml = isCustom
+          ? `<button type="button" onclick="pbResetHistoryDrawing('${escapeJs(histId)}', '${escapeJs(lc.id)}', '${escapeJs(srcText)}')" style="background:#FFF1F2;color:#BE123C;border:1px solid #FECDD3;padding:3px 9px;border-radius:6px;font-size:11.5px;font-weight:700;cursor:pointer;">↩ 元の絵に戻す</button>`
+          : "";
         return `
           <div class="pdf-page-card">
             <div class="pdf-page-label">
-              <span>🎨 ${liveCards.length > 1 ? `${idx + 1} / ${liveCards.length}` : "プレー作図（最新）"}</span>
-              <a href="${escapeHtml(editUrl)}" target="_blank" style="background:#2563EB;color:#fff;text-decoration:none;padding:3px 10px;border-radius:6px;font-size:12px;font-weight:700;">✏️ この絵を編集 ↗</a>
+              <span>${isCustom ? "📝 専用編集済" : "🎨"} ${liveCards.length > 1 ? `${idx + 1} / ${liveCards.length}` : (histEntry ? "スクリプト専用編集" : "プレー作図（最新）")}</span>
+              <div style="display:flex;align-items:center;gap:6px;">
+                ${resetBtnHtml}
+                <a href="${escapeHtml(editUrl)}" target="_blank" style="background:#2563EB;color:#fff;text-decoration:none;padding:3px 10px;border-radius:6px;font-size:12px;font-weight:700;">✏️ ${histEntry ? "このスクリプト専用で編集" : "この絵を編集"} ↗</a>
+              </div>
             </div>
             <div class="pdf-page-canvas-wrap" id="liveDrawSvgWrap_${idx}" style="background:#fff;padding:8px;"></div>
           </div>
@@ -7715,7 +7753,21 @@ function buildFreshDrawingTitle(srcText, card) {
   return (card && card.titleLine) || srcText || "";
 }
 
-function buildDrawEditUrl(srcText, card) {
+function matchDrawingCardsForHistory(srcText, historyEntry) {
+  const masterCards = matchDrawingCards(srcText);
+  if (!historyEntry || !historyEntry.customDrawings || typeof historyEntry.customDrawings !== "object") {
+    return masterCards;
+  }
+  const overrides = historyEntry.customDrawings;
+  if (masterCards.length) {
+    return masterCards.map(mc => overrides[mc.id] ? overrides[mc.id] : mc);
+  }
+  const normTarget = normalizeDrawingKey(srcText || "");
+  const matched = Object.values(overrides).filter(c => c && normalizeDrawingKey(c.src || c.titleLine || "") === normTarget);
+  return matched.sort((a, b) => (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1));
+}
+
+function buildDrawEditUrl(srcText, card, histId = "") {
   const params = new URLSearchParams();
   if (typeof CLOUD_STATE !== "undefined" && CLOUD_STATE.wsId) params.set("ws", CLOUD_STATE.wsId);
   const src = (card && card.src) || srcText || "";
@@ -7723,6 +7775,7 @@ function buildDrawEditUrl(srcText, card) {
   if (game) params.set("game", game);
   if (src) params.set("src", src);
   if (card && card.id) params.set("docId", card.id);
+  if (histId) params.set("histId", histId);
   return `draw.html?${params.toString()}`;
 }
 
@@ -7977,12 +8030,40 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
           }
         }
       }
+      const segStyles = drawPts.slice(1).map(p => p.segStyle || baseStyle);
+      const hasMixedDash = !(el.curved && !drawPts.some(p => p.cp || p.segStyle || p.qArc)) &&
+        segStyles.some(s => s === "dashed") && segStyles.some(s => s !== "dashed");
       const isZig = baseStyle === "zigzag" || drawPts.some(p => p.segStyle === "zigzag");
-      elSvg("path", {
-        d, fill: "none", stroke: col, "stroke-width": w,
-        "stroke-linecap": isZig ? "butt" : "round", "stroke-linejoin": isZig ? "miter" : "round",
-        "stroke-dasharray": baseStyle === "dashed" ? `${w * 2.8} ${w * 2.4}` : "none"
-      }, lineLayer);
+      if (hasMixedDash) {
+        for (let i = 1; i < drawPts.length; i++) {
+          const a = drawPts[i - 1], b = drawPts[i];
+          const segS = segStyles[i - 1];
+          let segD = `M ${a.x.toFixed(2)} ${a.y.toFixed(2)}`;
+          if (segS === "zigzag") segD += appendZigzag(a, b);
+          else if (segS === "loop") segD += appendLoop(a, b);
+          else if (b.qArc) {
+            const k = 0.55228475;
+            const c1 = b.qArc === "hv" ? { x: a.x + k * (b.x - a.x), y: a.y } : { x: a.x, y: a.y + k * (b.y - a.y) };
+            const c2 = b.qArc === "hv" ? { x: b.x, y: b.y - k * (b.y - a.y) } : { x: b.x - k * (b.x - a.x), y: b.y };
+            segD += ` C ${c1.x.toFixed(2)} ${c1.y.toFixed(2)}, ${c2.x.toFixed(2)} ${c2.y.toFixed(2)}, ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
+          } else if (b.cp) {
+            segD += ` Q ${b.cp.x.toFixed(2)} ${b.cp.y.toFixed(2)}, ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
+          } else {
+            segD += ` L ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
+          }
+          elSvg("path", {
+            d: segD, fill: "none", stroke: col, "stroke-width": w,
+            "stroke-linecap": segS === "zigzag" ? "butt" : "round", "stroke-linejoin": segS === "zigzag" ? "miter" : "round",
+            "stroke-dasharray": segS === "dashed" ? `${w * 2.8} ${w * 2.4}` : "none"
+          }, lineLayer);
+        }
+      } else {
+        elSvg("path", {
+          d, fill: "none", stroke: col, "stroke-width": w,
+          "stroke-linecap": isZig ? "butt" : "round", "stroke-linejoin": isZig ? "miter" : "round",
+          "stroke-dasharray": (baseStyle === "dashed" || segStyles.every(s => s === "dashed")) ? `${w * 2.8} ${w * 2.4}` : "none"
+        }, lineLayer);
+      }
       renderTip(tangentFrom, tipPt, el.end || "arrow", col, w);
     } else if (el.type === "pen" && Array.isArray(el.points) && el.points.length >= 2) {
       let d = `M ${el.points[0].x.toFixed(1)} ${el.points[0].y.toFixed(1)}`;

@@ -2037,6 +2037,12 @@
           <button class="pm-seg-btn" data-pm-seg="curveR" title="曲線（上凸カーブ）">
             <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 16Q4 4 17 4"/></svg>
           </button>
+          <button class="pm-seg-btn" data-pm-seg="curveLDashed" title="曲線破線（下凸カーブ・モーション/シフト）">
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3.5 3" stroke-linecap="round"><path d="M3 16Q15 16 17 4"/></svg>
+          </button>
+          <button class="pm-seg-btn" data-pm-seg="curveRDashed" title="曲線破線（上凸カーブ・モーション/シフト）">
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3.5 3" stroke-linecap="round"><path d="M3 16Q4 4 17 4"/></svg>
+          </button>
           <button class="pm-seg-btn" data-pm-seg="zigzag" title="ギザギザ波線（モーション）">
             <svg width="20" height="18" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M2 15l2.5-5 3 4 2.5-5 3 4 2.5-5 3 4 2-4"/></svg>
           </button>
@@ -2298,10 +2304,6 @@
 
         <div class="spacer"></div>
 
-        <div class="insp-group">
-          <span class="insp-label">メモ:</span>
-          <input type="text" class="field-input" id="inpCardMemo" placeholder="スカウトチームへの伝達事項（印刷下部に表示）" style="width:210px;height:28px;">
-        </div>
         <button class="btn sm danger" id="btnClearCanvas" title="現在のカードの図をクリア">全消去</button>
       </div>
 
@@ -2396,9 +2398,6 @@
         <label>オプション</label>
         <label style="display:flex;align-items:center;gap:6px;color:var(--text);cursor:pointer;">
           <input type="checkbox" id="chkPrintHeader"> PLAY#・フォーメーション・カバレッジヘッダーを印刷
-        </label>
-        <label style="display:flex;align-items:center;gap:6px;color:var(--text);cursor:pointer;">
-          <input type="checkbox" id="chkPrintMemo" checked> 伝達メモ欄を印刷（入力がある場合）
         </label>
         <label style="display:flex;align-items:center;gap:6px;color:var(--text);cursor:pointer;">
           <input type="checkbox" id="chkPrintForceBw"> 印刷時のみ白黒最適化（インク節約）
@@ -3562,10 +3561,13 @@
       }
       el.curved = false;
       const targetPt = el.points[segIdx];
-      if (seg === 'curveL' || seg === 'curveR') {
-        targetPt.segStyle = 'solid';
+      const isCurveSeg = seg === 'curveL' || seg === 'curveR' || seg === 'curveLDashed' || seg === 'curveRDashed';
+      if (isCurveSeg) {
+        const isR = seg === 'curveR' || seg === 'curveRDashed';
+        const isD = seg === 'curveLDashed' || seg === 'curveRDashed';
+        targetPt.segStyle = isD ? 'dashed' : 'solid';
         targetPt.cp = null;
-        targetPt.qArc = seg === 'curveR' ? 'vh' : 'hv';
+        targetPt.qArc = isR ? 'vh' : 'hv';
       } else {
         targetPt.cp = null;
         targetPt.qArc = null;
@@ -3575,11 +3577,14 @@
     }
 
     const lastP = el.points[el.points.length - 1];
-    if (seg === 'curveL' || seg === 'curveR') {
-      el.style = 'solid';
-      lastP.segStyle = null;
+    const isCurveSeg = seg === 'curveL' || seg === 'curveR' || seg === 'curveLDashed' || seg === 'curveRDashed';
+    if (isCurveSeg) {
+      const isR = seg === 'curveR' || seg === 'curveRDashed';
+      const isD = seg === 'curveLDashed' || seg === 'curveRDashed';
+      el.style = isD ? 'dashed' : 'solid';
+      lastP.segStyle = isD ? 'dashed' : null;
       lastP.cp = null;
-      lastP.qArc = seg === 'curveR' ? 'vh' : 'hv';
+      lastP.qArc = isR ? 'vh' : 'hv';
     } else {
       el.curved = false;
       el.style = seg;
@@ -4811,6 +4816,8 @@
       else if (activeLineSeg === 'loop') style = 'loop';
       else if (activeLineSeg === 'curveL') { isCurvedSeg = true; curveSign = 1; }
       else if (activeLineSeg === 'curveR') { isCurvedSeg = true; curveSign = -1; }
+      else if (activeLineSeg === 'curveLDashed') { style = 'dashed'; isCurvedSeg = true; curveSign = 1; }
+      else if (activeLineSeg === 'curveRDashed') { style = 'dashed'; isCurvedSeg = true; curveSign = -1; }
     }
     const end = tool === 'block' ? 'cupBlock'
       : ((tool === 'plain' || tool === 'dashed' || tool === 'zigzag' || tool === 'loop') ? 'none' : 'arrow');
@@ -7105,7 +7112,6 @@
 
   function syncTopbarAndHeader() {
     const card = getCard();
-    document.getElementById('inpCardMemo').value = card.memo || '';
 
     const fMode = getCardFieldMode(card);
     document.querySelectorAll('[data-field-mode]').forEach(b => b.classList.toggle('active', b.dataset.fieldMode === fMode));
@@ -7275,16 +7281,12 @@
         </div>
       </div>` : '';
 
-    const memoHtml = (pMemo && card.memo && card.memo.trim())
-      ? `<div class="print-card-memo">📌 ${escHtml(card.memo)}</div>` : '';
-
-    return `<div class="print-card">${hdrHtml}<div class="print-card-svg">${svgMarkup}</div>${memoHtml}</div>`;
+    return `<div class="print-card">${hdrHtml}<div class="print-card-svg">${svgMarkup}</div></div>`;
   }
 
   function executePrint() {
     const scope = document.querySelector('input[name="printScope"]:checked').value;
     const pHdr = document.getElementById('chkPrintHeader').checked;
-    const pMemo = document.getElementById('chkPrintMemo').checked;
     const forceBw = document.getElementById('chkPrintForceBw').checked;
 
     const cardsToPrint = scope === 'all' ? state.cards : [getCard()];
@@ -7301,7 +7303,7 @@
       const page = document.createElement('div');
       page.className = `print-page layout-${selectedPrintLayout}`;
       const slice = cardsToPrint.slice(i, i + perPage);
-      page.innerHTML = slice.map(c => buildPrintCardHtml(c, { showHeader: pHdr, showMemo: pMemo, forceBw })).join('');
+      page.innerHTML = slice.map(c => buildPrintCardHtml(c, { showHeader: pHdr, showMemo: false, forceBw })).join('');
       printArea.appendChild(page);
     }
 
@@ -7316,7 +7318,7 @@
     const card = getCard();
     const scale = 2;
     const hdrH = showHeader ? 72 : 0;
-    const memoH = (card.memo && card.memo.trim()) ? 40 : 0;
+    const memoH = 0;
     const totalW = VIEW_W;
     const totalH = hdrH + VIEW_H + memoH;
 
@@ -8813,7 +8815,7 @@
     const card = state.cards[slideIdx];
     document.getElementById('slideNum').textContent = card.playNum || `#${slideIdx + 1}`;
     document.getElementById('slideCalls').textContent = [card.offenseCall, card.defenseCall].filter(Boolean).join('  vs  ') || 'スカウトカード';
-    document.getElementById('slideSub').textContent = [card.situation, card.memo].filter(Boolean).join('  |  ');
+    document.getElementById('slideSub').textContent = card.situation || '';
     document.getElementById('slideCounter').textContent = `${slideIdx + 1} / ${state.cards.length}`;
 
     const body = document.getElementById('slideBody');
@@ -8950,12 +8952,20 @@
         // 1. If currently drafting a line, switch segment style live
         if (lineDraft) {
           const tip = lineDraft.el.points[lineDraft.ptIdx];
-          if (seg === 'curveL' || seg === 'curveR') {
+          const isCurveSeg = seg === 'curveL' || seg === 'curveR' || seg === 'curveLDashed' || seg === 'curveRDashed';
+          if (isCurveSeg) {
+            const isR = seg === 'curveR' || seg === 'curveRDashed';
+            const isD = seg === 'curveLDashed' || seg === 'curveRDashed';
             lineDraft.isCurvedSeg = true;
-            lineDraft.curveSign = seg === 'curveR' ? -1 : 1;
-            tip.segStyle = null;
-            tip.qArc = seg === 'curveR' ? 'vh' : 'hv';
+            lineDraft.curveSign = isR ? -1 : 1;
+            tip.qArc = isR ? 'vh' : 'hv';
             tip.cp = null;
+            if (lineDraft.ptIdx === 1 && !lineDraft.isExtend) {
+              lineDraft.el.style = isD ? 'dashed' : 'solid';
+              tip.segStyle = null;
+            } else {
+              tip.segStyle = isD ? 'dashed' : 'solid';
+            }
           } else {
             lineDraft.isCurvedSeg = false;
             tip.cp = null;
@@ -9033,13 +9043,6 @@
     // Undo / Redo
     document.getElementById('btnUndo').addEventListener('click', undo);
     document.getElementById('btnRedo').addEventListener('click', redo);
-
-    // Card Memo Input
-    document.getElementById('inpCardMemo').addEventListener('input', e => {
-      getCard().memo = e.target.value;
-      saveToStorage();
-      renderDeckList();
-    });
 
     // Colors & Stroke Width
     document.querySelectorAll('.color-dot').forEach(dot => {
@@ -9728,6 +9731,9 @@
   let activeGameName = '';
   let activeRoomId = null;     // alias truthy flag when synced (wsId + '::' + gameName)
   let activeRoomName = '';     // display name for topbar / gallery
+  let activeHistoryId = '';    // When non-empty, edits save ONLY to this saved script history's customDrawings
+  let activeHistoryCustomDrawings = {};
+  let unsubHistoryDoc = null;
 
   let workspacesCache = [];    // [{ id, name, excel, updatedAt }]
   let selectedWsId = null;     // currently highlighted workspace in modal
@@ -9829,10 +9835,11 @@
         ws: sp.get('ws') || '',
         game: sp.get('game') || '',
         src: sp.get('src') || '',
-        docId: sp.get('docId') || ''
+        docId: sp.get('docId') || '',
+        histId: sp.get('histId') || ''
       };
     } catch {
-      return { ws: '', game: '', src: '', docId: '' };
+      return { ws: '', game: '', src: '', docId: '', histId: '' };
     }
   }
 
@@ -9901,10 +9908,17 @@
         const shortName = label.length > 20 ? label.slice(0, 19) + '…' : label;
         gameBtn.classList.remove('primary');
         gameBtn.classList.add('connected');
-        gameBtn.style.background = '#ecfdf5';
-        gameBtn.style.borderColor = '#10b981';
-        gameBtn.style.color = '#065f46';
-        gameBtn.textContent = `📁 ${shortName} (${onlineCnt}人) ▾`;
+        if (activeHistoryId) {
+          gameBtn.style.background = '#eff6ff';
+          gameBtn.style.borderColor = '#3b82f6';
+          gameBtn.style.color = '#1d4ed8';
+          gameBtn.textContent = `📝 スクリプト専用: ${shortName} ▾`;
+        } else {
+          gameBtn.style.background = '#ecfdf5';
+          gameBtn.style.borderColor = '#10b981';
+          gameBtn.style.color = '#065f46';
+          gameBtn.textContent = `📁 ${shortName} (${onlineCnt}人) ▾`;
+        }
       } else {
         gameBtn.classList.add('primary');
         gameBtn.classList.remove('connected');
@@ -9985,7 +9999,7 @@
             gName = urlP.src.replace(/\s*#\s*\d+.*$/, '').trim();
           }
           if (gName) {
-            await openWorkspaceGame(targetWs.id, targetWs.name || targetWs.id, gName, urlP.src, urlP.docId);
+            await openWorkspaceGame(targetWs.id, targetWs.name || targetWs.id, gName, urlP.src, urlP.docId, urlP.histId);
           }
         } else {
           const lastGame = localStorage.getItem(CLOUD_GAME_KEY);
@@ -10108,6 +10122,9 @@
     if (!fbDb || !wsId) return;
     const mySeq = ++attachSeq;
     if (unsubWsDoc) { unsubWsDoc(); unsubWsDoc = null; }
+    if (unsubHistoryDoc) { unsubHistoryDoc(); unsubHistoryDoc = null; }
+    activeHistoryId = '';
+    activeHistoryCustomDrawings = {};
     if (unsubDrawingsCol) { unsubDrawingsCol(); unsubDrawingsCol = null; }
 
     const wsRef = fbDb.collection('workspaces').doc(wsId);
@@ -10488,12 +10505,13 @@
     return cards;
   }
 
-  async function openWorkspaceGame(wsId, wsName, gameName, focusSrc = '', focusDocId = '') {
+  async function openWorkspaceGame(wsId, wsName, gameName, focusSrc = '', focusDocId = '', histId = '') {
     if (!fbDb || !cloudUser) return;
     if (activeWsId !== wsId) {
       await attachWorkspaceListeners(wsId);
     }
     if (unsubPresenceCol) { unsubPresenceCol(); unsubPresenceCol = null; }
+    if (unsubHistoryDoc) { unsubHistoryDoc(); unsubHistoryDoc = null; }
     if (presenceTimer) { clearInterval(presenceTimer); presenceTimer = null; }
 
     activeWsId = wsId;
@@ -10502,11 +10520,38 @@
     activeRoomId = `${wsId}::${gameName}`;
     activeRoomName = `${activeWsName} / ${gameName}`;
     selectedWsId = wsId;
+    activeHistoryId = histId || '';
+    activeHistoryCustomDrawings = {};
 
     localStorage.setItem(CLOUD_WS_KEY, wsId);
     localStorage.setItem(CLOUD_GAME_KEY, gameName);
 
-    const cards = buildCardsForWorkspaceGame(activeWsName, gameName);
+    const wsRef = fbDb.collection('workspaces').doc(wsId);
+    if (activeHistoryId) {
+      try {
+        const hSnap = await wsRef.collection('history').doc(activeHistoryId).get();
+        if (hSnap.exists && hSnap.data() && hSnap.data().customDrawings) {
+          activeHistoryCustomDrawings = deepClone(hSnap.data().customDrawings);
+        }
+      } catch (e) {
+        console.warn('History customDrawings fetch error:', e);
+      }
+      unsubHistoryDoc = wsRef.collection('history').doc(activeHistoryId).onSnapshot(snap => {
+        if (!snap.exists || !activeHistoryId) return;
+        const data = snap.data() || {};
+        if (data._customClientId === CLIENT_ID) return;
+        const nextMap = data.customDrawings || {};
+        activeHistoryCustomDrawings = deepClone(nextMap);
+        applyRemoteDrawingsToActiveGame();
+      }, () => {});
+    }
+
+    const cards = buildCardsForWorkspaceGame(activeWsName, gameName).map(c => {
+      if (activeHistoryId && activeHistoryCustomDrawings[c.id]) {
+        return { ...deepClone(activeHistoryCustomDrawings[c.id]), id: c.id, _isPlaceholder: false };
+      }
+      return c;
+    });
     isApplyingRemote = true;
     state.cards = cards;
     let targetIdx = 0;
@@ -10527,7 +10572,6 @@
     isApplyingRemote = false;
 
     // Subscribe to presence for this workspace
-    const wsRef = fbDb.collection('workspaces').doc(wsId);
     unsubPresenceCol = wsRef.collection('presence').onSnapshot(snap => {
       activePresences = [];
       snap.forEach(doc => activePresences.push({ id: doc.id, ...doc.data() }));
@@ -10539,13 +10583,22 @@
 
     updateCloudButtonUI();
     renderCloudModalState();
-    showToast(`「${activeWsName} / ${gameName}」（${cards.length}プレー）を開きました`);
+    if (activeHistoryId) {
+      showToast('📝 スクリプト専用編集で開きました（元の絵には反映されません）');
+    } else {
+      showToast(`「${activeWsName} / ${gameName}」（${cards.length}プレー）を開きました`);
+    }
   }
 
   function refreshTitlesFromLatestExcel() {
     if (!activeWsId || !activeGameName) return;
     const prevCardId = getCard() ? getCard().id : null;
-    const rebuilt = buildCardsForWorkspaceGame(activeWsName, activeGameName);
+    const rebuilt = buildCardsForWorkspaceGame(activeWsName, activeGameName).map(c => {
+      if (activeHistoryId && activeHistoryCustomDrawings[c.id]) {
+        return { ...deepClone(activeHistoryCustomDrawings[c.id]), id: c.id, _isPlaceholder: false };
+      }
+      return c;
+    });
     isApplyingRemote = true;
     state.cards = rebuilt;
     const nextIdx = prevCardId ? rebuilt.findIndex(c => c.id === prevCardId) : 0;
@@ -10565,7 +10618,12 @@
   function applyRemoteDrawingsToActiveGame() {
     if (!activeWsId || !activeGameName) return;
     const prevCardId = getCard() ? getCard().id : null;
-    const rebuilt = buildCardsForWorkspaceGame(activeWsName, activeGameName);
+    const rebuilt = buildCardsForWorkspaceGame(activeWsName, activeGameName).map(c => {
+      if (activeHistoryId && activeHistoryCustomDrawings[c.id]) {
+        return { ...deepClone(activeHistoryCustomDrawings[c.id]), id: c.id, _isPlaceholder: false };
+      }
+      return c;
+    });
     isApplyingRemote = true;
     state.cards = rebuilt;
     const nextIdx = prevCardId ? rebuilt.findIndex(c => c.id === prevCardId) : 0;
@@ -10588,6 +10646,9 @@
       fbDb.collection('workspaces').doc(activeWsId).collection('presence').doc(CLIENT_ID).delete().catch(() => {});
     }
     if (unsubWsDoc) { unsubWsDoc(); unsubWsDoc = null; }
+    if (unsubHistoryDoc) { unsubHistoryDoc(); unsubHistoryDoc = null; }
+    activeHistoryId = '';
+    activeHistoryCustomDrawings = {};
     if (unsubDrawingsCol) { unsubDrawingsCol(); unsubDrawingsCol = null; }
     if (unsubPresenceCol) { unsubPresenceCol(); unsubPresenceCol = null; }
     if (presenceTimer) { clearInterval(presenceTimer); presenceTimer = null; }
@@ -10637,6 +10698,30 @@
     if (!dirtyCards.length) return;
 
     try {
+      if (activeHistoryId) {
+        const customPayload = {};
+        dirtyCards.forEach(({ card }) => {
+          const clean = stripCardForCloud(card);
+          const item = {
+            ...clean,
+            src: card.src,
+            normKey: normalizeDrawingKey(card.src),
+            game: card.game || activeGameName,
+            _updatedAt: Date.now(),
+            _updatedBy: getCloudUserName(),
+            _clientId: CLIENT_ID
+          };
+          customPayload[card.id] = item;
+          activeHistoryCustomDrawings[card.id] = deepClone(item);
+        });
+        await wsRef.collection('history').doc(activeHistoryId).set({
+          _customClientId: CLIENT_ID,
+          customDrawings: customPayload
+        }, { merge: true });
+        dirtyCards.forEach(({ card, json }) => lastSyncedCardJson.set(card.id, json));
+        return;
+      }
+
       for (let i = 0; i < dirtyCards.length; i += 350) {
         const batch = fbDb.batch();
         dirtyCards.slice(i, i + 350).forEach(({ card }) => {
