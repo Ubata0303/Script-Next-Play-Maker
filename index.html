@@ -1834,6 +1834,25 @@
       white-space: nowrap;
     }
     .fb-auth-btn:hover { background: #F1F5F9; color: #0F172A; }
+    .fb-user-badge {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border: 1px solid #10B981;
+      background: #ECFDF5;
+      color: #065F46;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 5px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .fb-user-badge:hover { background: #D1FAE5; }
 
     /* Walkthrough Mode Switcher & Block Builder */
     .wt-mode-bar {
@@ -2162,6 +2181,7 @@
     </div>
     <span id="fbSyncBadge" class="fb-sync-badge syncing">⏳ 接続中...</span>
     <button type="button" id="fbUsageBadge" class="fb-usage-badge" style="display:none;" title="クリックでFirestore容量の内訳を表示">💾 計測中...</button>
+    <button type="button" id="fbUserBadge" class="fb-user-badge" style="display:none;" title="ログイン中のアカウント（クリックで表示名を変更）"></button>
     <button type="button" id="fbAuthBtn" class="fb-auth-btn">ログイン</button>
     <button class="btn-nav-import" id="btnNavSwitchImport">📂 ファイル変更</button>
   </div>
@@ -6337,6 +6357,33 @@ function isCloudActive() {
   return !!(CLOUD_STATE.initialized && CLOUD_STATE.user && !CLOUD_STATE.offlineMode && CLOUD_STATE.wsId && CLOUD_STATE.db);
 }
 
+function getCloudUserDisplayName(user) {
+  if (!user) return "";
+  const email = String(user.email || "");
+  const isShared = email.toLowerCase() === "panthersaz1953@gmail.com";
+  let localName = "";
+  try { localName = (localStorage.getItem("scoutdraw_cloud_display_name") || "").trim(); } catch (_) {}
+  if (!isShared && user.displayName && user.displayName.trim()) {
+    return user.displayName.trim();
+  }
+  if (localName) return localName;
+  return email ? email.split("@")[0] : "メンバー";
+}
+
+function updateCloudUserBadge(user) {
+  const badge = document.getElementById("fbUserBadge");
+  if (!badge) return;
+  if (user && !CLOUD_STATE.offlineMode) {
+    const name = getCloudUserDisplayName(user);
+    const email = user.email || "";
+    badge.textContent = `🟢 ${name}`;
+    badge.title = `ログイン中: ${email}\nクリックで表示名を変更`;
+    badge.style.display = "inline-flex";
+  } else {
+    badge.style.display = "none";
+  }
+}
+
 function setCloudBadge(mode, text) {
   const el = document.getElementById("fbSyncBadge");
   if (!el) return;
@@ -7226,9 +7273,29 @@ function initFirebaseCloud() {
       CLOUD_STATE.offlineMode = true;
       showLoginOverlay(false);
       setCloudBadge("offline", "💻 ローカル");
+      updateCloudUserBadge(null);
       if (authBtn) authBtn.textContent = "ログイン";
       renderWorkspaceSelector();
       loadData();
+    });
+  }
+
+  const userBadgeBtn = document.getElementById("fbUserBadge");
+  if (userBadgeBtn) {
+    userBadgeBtn.addEventListener("click", async () => {
+      const user = CLOUD_STATE.user;
+      if (!user) return;
+      const cur = getCloudUserDisplayName(user);
+      const next = prompt(`ログイン中: ${user.email || ""}\n表示名を入力してください（プレー作図とも共有されます）:`, cur);
+      if (next === null) return;
+      const trimmed = next.trim();
+      if (!trimmed) return;
+      try { localStorage.setItem("scoutdraw_cloud_display_name", trimmed); } catch (_) {}
+      const isShared = String(user.email || "").toLowerCase() === "panthersaz1953@gmail.com";
+      if (!isShared && typeof user.updateProfile === "function") {
+        try { await user.updateProfile({ displayName: trimmed }); } catch (_) {}
+      }
+      updateCloudUserBadge(user);
     });
   }
 
@@ -7252,6 +7319,7 @@ function initFirebaseCloud() {
     if (user) {
       CLOUD_STATE.offlineMode = false;
       showLoginOverlay(false);
+      updateCloudUserBadge(user);
       if (authBtn) {
         authBtn.textContent = "ログアウト";
         authBtn.title = user.email || "";
@@ -7259,6 +7327,7 @@ function initFirebaseCloud() {
       loadWorkspacesAndOpen();
       if (typeof wtBlockSubscribeCloudPatterns === "function") wtBlockSubscribeCloudPatterns();
     } else {
+      updateCloudUserBadge(null);
       renderWorkspaceSelector();
       if (typeof wtBlockUnsubscribeCloudPatterns === "function") wtBlockUnsubscribeCloudPatterns();
       if (!CLOUD_STATE.offlineMode) {
