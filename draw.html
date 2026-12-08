@@ -7065,6 +7065,19 @@
     const list = document.getElementById('deckList');
     list.innerHTML = '';
 
+    const editorsByCardId = new Map();
+    if (typeof activePresences !== 'undefined' && Array.isArray(activePresences)) {
+      const nowMs = Date.now();
+      activePresences.forEach(p => {
+        if (!p || p.id === CLIENT_ID || !p.cardId) return;
+        if (nowMs - (p.lastSeen || 0) >= 75000) return;
+        const name = p.userName || 'メンバー';
+        if (!editorsByCardId.has(p.cardId)) editorsByCardId.set(p.cardId, []);
+        const arr = editorsByCardId.get(p.cardId);
+        if (!arr.includes(name)) arr.push(name);
+      });
+    }
+
     let shown = 0;
     state.cards.forEach((c, idx) => {
       const unrev = isCardUnreviewed(c);
@@ -7078,6 +7091,10 @@
         : ([c.playNum || ('#' + (idx + 1)), c.situation, c.offenseCall, c.defenseCall].filter(Boolean).join(' / ') || `#${idx + 1} (未入力)`);
       const fullLine = normalizeTitleLinePersonnel(rawFullLine);
       const warnDot = unrev ? '<span title="未確認（OF/DF未一致）" style="font-size:10px;flex-shrink:0;">⚠️</span>' : '';
+      const editors = editorsByCardId.get(c.id);
+      const editorBadge = (editors && editors.length)
+        ? `<span style="display:inline-flex;align-items:center;gap:2px;padding:1px 6px;border-radius:999px;background:#fef3c7;color:#b45309;font-size:10px;font-weight:700;flex-shrink:0;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escHtml(editors.join('・'))} が編集中">👤 ${escHtml(editors.join('・'))}</span>`
+        : '';
       const okBtnHtml = unrev ? '<button class="mini-btn mark-ok" style="color:#047857;background:#d1fae5;" title="確認済みにする">✓</button>' : '';
       item.draggable = true;
       item.dataset.cardIdx = String(idx);
@@ -7085,6 +7102,7 @@
         <div class="card-meta">
           ${warnDot}
           <div class="card-title-line" title="${escHtml(fullLine)}">${escHtml(fullLine)}</div>
+          ${editorBadge}
         </div>
         <div class="card-actions">
           ${okBtnHtml}
@@ -10703,6 +10721,7 @@
       snap.forEach(doc => activePresences.push({ id: doc.id, ...doc.data() }));
       updateCloudButtonUI();
       updatePresenceUI();
+      renderDeckList();
     }, () => {});
     updateCloudPresence();
     presenceTimer = setInterval(updateCloudPresence, 30000);
