@@ -2268,7 +2268,6 @@
       <!-- ODK Switcher -->
       <div class="odk-toggle-group">
         <button class="odk-btn active" id="btnOdkOffense">相手オフェンス</button>
-        <button class="odk-btn" id="btnOdkDefense">相手ディフェンス</button>
       </div>
 
       <!-- Filter Bar (Strict 3-Row Layout) -->
@@ -3060,18 +3059,14 @@ function initUIHandlers() {
     refreshView();
   };
 
-  document.getElementById("btnOdkOffense").onclick = () => {
-    FILTER_STATE.odk = "O";
-    document.getElementById("btnOdkOffense").classList.add("active");
-    document.getElementById("btnOdkDefense").classList.remove("active");
-    refreshView();
-  };
-  document.getElementById("btnOdkDefense").onclick = () => {
-    FILTER_STATE.odk = "D";
-    document.getElementById("btnOdkDefense").classList.add("active");
-    document.getElementById("btnOdkOffense").classList.remove("active");
-    refreshView();
-  };
+  const btnOdkOff = document.getElementById("btnOdkOffense");
+  if (btnOdkOff) {
+    btnOdkOff.onclick = () => {
+      FILTER_STATE.odk = "O";
+      btnOdkOff.classList.add("active");
+      refreshView();
+    };
+  }
 
   document.querySelectorAll(".pill[data-group]").forEach(p => {
     p.onclick = () => {
