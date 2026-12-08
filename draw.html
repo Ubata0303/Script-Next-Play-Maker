@@ -3547,10 +3547,11 @@
     return ` L ${p.x.toFixed(2)} ${p.y.toFixed(2)}`;
   }
 
-  function applyStyleToLine(el, seg, segIdx = null) {
+  function applyStyleToLine(el, seg, segIdx = null, preserveCurve = false) {
     if (!el || el.type !== 'line' || !el.points || el.points.length < 2) return;
     el.tipPoly = null;
     const isPartial = segIdx != null && el.points.length >= 3 && segIdx >= 1 && segIdx < el.points.length;
+    const keepCurve = preserveCurve && (seg === 'solid' || seg === 'dashed');
     if (isPartial) {
       const baseStyle = el.style || 'solid';
       if (baseStyle !== 'solid') {
@@ -3559,7 +3560,7 @@
         }
         el.style = 'solid';
       }
-      el.curved = false;
+      if (!keepCurve) el.curved = false;
       const targetPt = el.points[segIdx];
       const isCurveSeg = seg === 'curveL' || seg === 'curveR' || seg === 'curveLDashed' || seg === 'curveRDashed';
       if (isCurveSeg) {
@@ -3569,8 +3570,10 @@
         targetPt.cp = null;
         targetPt.qArc = isR ? 'vh' : 'hv';
       } else {
-        targetPt.cp = null;
-        targetPt.qArc = null;
+        if (!keepCurve) {
+          targetPt.cp = null;
+          targetPt.qArc = null;
+        }
         targetPt.segStyle = seg;
       }
       return;
@@ -3585,6 +3588,9 @@
       lastP.segStyle = isD ? 'dashed' : null;
       lastP.cp = null;
       lastP.qArc = isR ? 'vh' : 'hv';
+    } else if (keepCurve) {
+      el.style = seg;
+      el.points.forEach(p => { p.segStyle = null; });
     } else {
       el.curved = false;
       el.style = seg;
@@ -7224,12 +7230,23 @@
         }
       }
       if (first.type === 'line') {
+        const refPt = (selectedIds.size === 1 && selectedSegIdx != null && first.points[selectedSegIdx])
+          ? first.points[selectedSegIdx]
+          : first.points[first.points.length - 1];
         const activeStyle = (selectedIds.size === 1 && selectedSegIdx != null && first.points[selectedSegIdx])
           ? (first.points[selectedSegIdx].segStyle || first.style || 'solid')
           : (first.style || 'solid');
         dashSel.value = activeStyle;
         const lastP = first.points[first.points.length - 1];
-        curveBtn.classList.toggle('active', !!(first.curved || (lastP && lastP.cp)));
+        curveBtn.classList.toggle('active', !!(first.curved || (lastP && (lastP.cp || lastP.qArc))));
+        if (refPt && refPt.qArc) {
+          activeLineSeg = activeStyle === 'dashed'
+            ? (refPt.qArc === 'vh' ? 'curveRDashed' : 'curveLDashed')
+            : (refPt.qArc === 'vh' ? 'curveR' : 'curveL');
+        } else {
+          activeLineSeg = activeStyle;
+        }
+        syncPmSegButtons();
       }
     }
   }
@@ -9141,7 +9158,7 @@
       const useSegIdx = selectedIds.size === 1 ? selectedSegIdx : null;
       getCard().elements.forEach(el => {
         if (selectedIds.has(el.id) && el.type === 'line') {
-          applyStyleToLine(el, e.target.value, useSegIdx);
+          applyStyleToLine(el, e.target.value, useSegIdx, true);
         }
       });
       saveToStorage();
