@@ -2750,7 +2750,7 @@ const EXCEL_MAP = {
   "QTR": "qtr",
   "DN": "dn",
   "DIST": "dist",
-  "YARD LN": "yard_ln",
+  "BALL ON": "yard_ln",
   "HASH": "hash",
   "PERSONNEL": "personnel",
   "OFF FORM": "form",
@@ -2795,6 +2795,12 @@ async function parseExcelFileToPlays(file) {
         const ci = head.indexOf(col);
         v = r[ci];
         fv = fr[ci];
+      } else if (col === "BALL ON") {
+        const ballIdx = head.findIndex(h => {
+          const k = h.replace(/[\s_]+/g, "");
+          return k === "BALLON" || k === "YARDLN";
+        });
+        if (ballIdx >= 0) { v = r[ballIdx]; fv = fr[ballIdx]; }
       } else if (col === "OPP TEAM") {
         const oppIdx = head.findIndex(h => h === "OPP" || h === "OPPONENT" || h === "OPP TEAM" || h === "OPP_TEAM");
         if (oppIdx >= 0) { v = r[oppIdx]; fv = fr[oppIdx]; }
