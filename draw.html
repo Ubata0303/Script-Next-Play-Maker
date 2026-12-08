@@ -3483,8 +3483,75 @@
     return pts;
   }
 
+  function sampleCurveArcLengthPoints(a, b, targetStep) {
+    const dense = [];
+    const N = 48;
+    const K = 0.55228475;
+    let cx1, cy1, cx2, cy2;
+    const isCubic = !!b.qArc;
+    if (isCubic) {
+      const cx = b.qArc === 'hv' ? b.x : a.x;
+      const cy = b.qArc === 'hv' ? a.y : b.y;
+      cx1 = a.x + (cx - a.x) * K;
+      cy1 = a.y + (cy - a.y) * K;
+      cx2 = b.x + (cx - b.x) * K;
+      cy2 = b.y + (cy - b.y) * K;
+    }
+    let accLen = 0;
+    let prev = { x: a.x, y: a.y };
+    dense.push({ x: a.x, y: a.y, s: 0 });
+    for (let i = 1; i <= N; i++) {
+      const t = i / N;
+      const mt = 1 - t;
+      let px, py;
+      if (isCubic) {
+        px = mt * mt * mt * a.x + 3 * mt * mt * t * cx1 + 3 * mt * t * t * cx2 + t * t * t * b.x;
+        py = mt * mt * mt * a.y + 3 * mt * mt * t * cy1 + 3 * mt * t * t * cy2 + t * t * t * b.y;
+      } else {
+        px = mt * mt * a.x + 2 * mt * t * b.cp.x + t * t * b.x;
+        py = mt * mt * a.y + 2 * mt * t * b.cp.y + t * t * b.y;
+      }
+      accLen += Math.hypot(px - prev.x, py - prev.y);
+      dense.push({ x: px, y: py, s: accLen });
+      prev = { x: px, y: py };
+    }
+    if (accLen < 6) return { totalLen: accLen, pts: [{ x: a.x, y: a.y }, { x: b.x, y: b.y }] };
+    const count = Math.max(2, Math.round(accLen / targetStep));
+    const out = [{ x: a.x, y: a.y }];
+    let di = 0;
+    for (let j = 1; j < count; j++) {
+      const targetS = (j / count) * accLen;
+      while (di < dense.length - 2 && dense[di + 1].s < targetS) di++;
+      const p0 = dense[di], p1 = dense[di + 1];
+      const segS = p1.s - p0.s;
+      const frac = segS > 1e-6 ? (targetS - p0.s) / segS : 0;
+      out.push({ x: p0.x + (p1.x - p0.x) * frac, y: p0.y + (p1.y - p0.y) * frac });
+    }
+    out.push({ x: b.x, y: b.y });
+    return { totalLen: accLen, pts: out };
+  }
+
   // PlayMaker Pro exact 45-deg zigzag: half-period 3.0pt (4.23px), half-amp 3.0pt (4.23px)
   function appendZigzagSegment(a, b) {
+    if (b.qArc || b.cp) {
+      const { totalLen, pts } = sampleCurveArcLengthPoints(a, b, 4.23);
+      if (totalLen < 6) return ` L ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
+      const amp = 4.23;
+      let seg = '';
+      for (let j = 1; j < pts.length; j++) {
+        if (j === pts.length - 1) {
+          seg += ` L ${pts[j].x.toFixed(2)} ${pts[j].y.toFixed(2)}`;
+        } else {
+          const pPrev = pts[j - 1], pNext = pts[j + 1];
+          const tx = pNext.x - pPrev.x, ty = pNext.y - pPrev.y;
+          const tl = Math.hypot(tx, ty) || 1;
+          const nx = -ty / tl, ny = tx / tl;
+          const side = (j % 2 === 0 ? 1 : -1) * amp;
+          seg += ` L ${(pts[j].x + nx * side).toFixed(2)} ${(pts[j].y + ny * side).toFixed(2)}`;
+        }
+      }
+      return seg;
+    }
     const dx = b.x - a.x, dy = b.y - a.y;
     const len = Math.hypot(dx, dy);
     if (len < 6) return ` L ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
@@ -3506,6 +3573,19 @@
 
   // PlayMaker Pro exact semicircle scallops: diameter 10.0pt (14.11px), radius 5.0pt (7.055px)
   function appendLoopSegment(a, b) {
+    if (b.qArc || b.cp) {
+      const { totalLen, pts } = sampleCurveArcLengthPoints(a, b, 14.11);
+      if (totalLen < 8) return ` L ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
+      const diam = totalLen / (pts.length - 1);
+      const r = diam / 2;
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const sweep = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 1 : 0) : (dy >= 0 ? 1 : 0);
+      let seg = '';
+      for (let j = 1; j < pts.length; j++) {
+        seg += ` A ${r.toFixed(2)} ${r.toFixed(2)} 0 0 ${sweep} ${pts[j].x.toFixed(2)} ${pts[j].y.toFixed(2)}`;
+      }
+      return seg;
+    }
     const dx = b.x - a.x, dy = b.y - a.y;
     const len = Math.hypot(dx, dy);
     if (len < 8) return ` L ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
@@ -3551,7 +3631,7 @@
     if (!el || el.type !== 'line' || !el.points || el.points.length < 2) return;
     el.tipPoly = null;
     const isPartial = segIdx != null && el.points.length >= 3 && segIdx >= 1 && segIdx < el.points.length;
-    const keepCurve = preserveCurve && (seg === 'solid' || seg === 'dashed');
+    const keepCurve = !!preserveCurve;
     if (isPartial) {
       const baseStyle = el.style || 'solid';
       if (baseStyle !== 'solid') {
