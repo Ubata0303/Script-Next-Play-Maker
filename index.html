@@ -8578,33 +8578,55 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
     });
   });
 
+  const drawDoubleRect = (cx, cy) => {
+    elSvg("rect", { x: (cx - 16.935).toFixed(2), y: (cy - 11.29).toFixed(2), width: 33.87, height: 22.58, fill: "#ffffff", stroke: "#000000", "stroke-width": 1.41 }, fieldLayer);
+    elSvg("rect", { x: (cx - 11.29).toFixed(2), y: (cy - 5.645).toFixed(2), width: 22.58, height: 11.29, fill: "#ffffff", stroke: "#000000", "stroke-width": 1.41 }, fieldLayer);
+  };
+  const drawYardDigit = (cx, cy, digit, isRightSide) => {
+    if (digit === 0) { drawDoubleRect(cx, cy); return; }
+    const raw = digit === 1
+      ? [[-2.82, -16.935], [2.82, -16.935], [2.82, 11.29], [8.47, 11.29], [8.47, 16.935], [-8.47, 16.935], [-8.47, 11.29], [-2.82, 11.29], [-2.82, -5.645], [-8.47, -11.29]]
+      : [[-11.29, -16.935], [11.29, -16.935], [11.29, 2.8225], [-5.645, 2.8225], [-5.645, 11.29], [11.29, 11.29], [11.29, 16.935], [-11.29, 16.935], [-11.29, -2.8225], [5.645, -2.8225], [5.645, -11.29], [-11.29, -11.29]];
+    const rot = isRightSide ? ([x, y]) => [cx + y, cy - x] : ([x, y]) => [cx - y, cy + x];
+    const ptsStr = raw.map(p => { const [rx, ry] = rot(p); return `${rx.toFixed(2)},${ry.toFixed(2)}`; }).join(" ");
+    elSvg("polygon", { points: ptsStr, fill: "#ffffff", stroke: "#000000", "stroke-width": 1.41, "stroke-linejoin": "miter" }, fieldLayer);
+  };
+  const drawSvgPoly = (pts) => {
+    const ptsStr = pts.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+    elSvg("polygon", { points: ptsStr, fill: "#ffffff", stroke: "#000000", "stroke-width": 1.41, "stroke-linejoin": "miter" }, fieldLayer);
+  };
+
   if (isRZ) {
-    elSvg("line", { x1: 583.42, y1: 307.11, x2: 604.58, y2: 307.11, stroke: "#000000", "stroke-width": 1.41 }, fieldLayer);
-    const drawDoubleRect = (cx, cy) => {
-      elSvg("rect", { x: (cx - 16.935).toFixed(2), y: (cy - 11.29).toFixed(2), width: 33.87, height: 22.58, fill: "none", stroke: "#000000", "stroke-width": 1.41 }, fieldLayer);
-      elSvg("rect", { x: (cx - 11.29).toFixed(2), y: (cy - 5.645).toFixed(2), width: 22.58, height: 11.29, fill: "none", stroke: "#000000", "stroke-width": 1.41 }, fieldLayer);
-    };
-    const drawRot1 = (pts) => elSvg("polygon", { points: pts, fill: "none", stroke: "#000000", "stroke-width": 1.41, "stroke-linejoin": "miter" }, fieldLayer);
-    drawRot1("244.75,419.37 244.75,403.14 250.40,403.14 250.40,408.78 272.98,408.78 272.98,403.14 278.62,403.14 278.62,414.43 272.98,414.43 272.98,419.37");
-    drawDoubleRect(NUM_X_L, 456.74);
-    elSvg("polygon", { points: "267.33,389.03 261.69,369.98 256.04,389.03", fill: "none", stroke: "#000000", "stroke-width": 1.41, "stroke-linejoin": "miter" }, fieldLayer);
-    drawDoubleRect(NUM_X_R, 410.20);
-    drawRot1("943.25,447.56 943.25,463.79 937.60,463.79 937.60,458.15 915.02,458.15 915.02,463.79 909.38,463.79 909.38,452.50 915.02,452.50 915.02,447.56");
-    elSvg("polygon", { points: "920.67,389.03 926.31,369.98 931.96,389.03", fill: "none", stroke: "#000000", "stroke-width": 1.41, "stroke-linejoin": "miter" }, fieldLayer);
+    // 20yd line at step -1 (y = FIELD_TOP + BAND_H * 6)
+    const y20 = FIELD_TOP + BAND_H * 6;
+    drawYardDigit(NUM_X_L, y20 - 18.0, 2, false);
+    drawDoubleRect(NUM_X_L, y20 + 18.0);
+    drawDoubleRect(NUM_X_R, y20 - 18.0);
+    drawYardDigit(NUM_X_R, y20 + 18.0, 2, true);
+
+    // 3-yard PAT short line centered at M
+    elSvg("line", { x1: "585.53", y1: "307.11", x2: "602.47", y2: "307.11", stroke: "#000000", "stroke-width": 1.41 }, fieldLayer);
+
+    // Left "10" + directional triangle
+    drawSvgPoly([
+      [278.62, 415.77], [278.62, 421.41], [250.39, 421.41], [250.39, 427.06], [244.75, 427.06],
+      [244.75, 410.12], [250.39, 410.12], [250.39, 415.77], [267.33, 415.77], [267.33, 410.12]
+    ]);
+    drawDoubleRect(NUM_X_L, 451.75);
+    drawSvgPoly([[270.86, 401.66], [262.39, 401.66], [266.62, 384.72]]);
+
+    // Right "10" + directional triangle
+    drawDoubleRect(NUM_X_R, 415.77);
+    drawSvgPoly([
+      [909.38, 451.75], [909.38, 446.11], [937.61, 446.11], [937.61, 440.46], [943.25, 440.46],
+      [943.25, 457.39], [937.61, 457.39], [937.61, 451.75], [920.67, 451.75], [920.67, 457.39]
+    ]);
+    drawSvgPoly([[917.14, 401.66], [925.61, 401.66], [921.38, 384.72]]);
+
+    // Directional triangles for "20"
+    drawSvgPoly([[270.86, 576.67], [262.39, 576.67], [266.62, 559.73]]);
+    drawSvgPoly([[917.14, 576.67], [925.61, 576.67], [921.38, 559.73]]);
   } else {
-    const drawDoubleRect = (cx, cy) => {
-      elSvg("rect", { x: (cx - 16.935).toFixed(2), y: (cy - 11.29).toFixed(2), width: 33.87, height: 22.58, fill: "none", stroke: "#000000", "stroke-width": 1.41 }, fieldLayer);
-      elSvg("rect", { x: (cx - 11.29).toFixed(2), y: (cy - 5.645).toFixed(2), width: 22.58, height: 11.29, fill: "none", stroke: "#000000", "stroke-width": 1.41 }, fieldLayer);
-    };
-    const drawYardDigit = (cx, cy, digit, isRightSide) => {
-      if (digit === 0) { drawDoubleRect(cx, cy); return; }
-      const raw = digit === 1
-        ? [[-2.82, -16.935], [2.82, -16.935], [2.82, 11.29], [8.47, 11.29], [8.47, 16.935], [-8.47, 16.935], [-8.47, 11.29], [-2.82, 11.29], [-2.82, -5.645], [-8.47, -11.29]]
-        : [[-11.29, -16.935], [11.29, -16.935], [11.29, 2.8225], [-5.645, 2.8225], [-5.645, 11.29], [11.29, 11.29], [11.29, 16.935], [-11.29, 16.935], [-11.29, -2.8225], [5.645, -2.8225], [5.645, -11.29], [-11.29, -11.29]];
-      const rot = isRightSide ? ([x, y]) => [cx + y, cy - x] : ([x, y]) => [cx - y, cy + x];
-      const ptsStr = raw.map(p => { const [rx, ry] = rot(p); return `${rx.toFixed(2)},${ry.toFixed(2)}`; }).join(" ");
-      elSvg("polygon", { points: ptsStr, fill: "none", stroke: "#000000", "stroke-width": 1.41, "stroke-linejoin": "miter" }, fieldLayer);
-    };
     const yMarks = [
       { y: FIELD_TOP + BAND_H * 5, tens: 0 }, // OL line (00)
       { y: FIELD_TOP + BAND_H * 3, tens: 1 }, // +10yd (10)
@@ -8620,14 +8642,68 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
   }
   elSvg("rect", { x: FIELD_LEFT, y: FIELD_TOP, width: FIELD_W, height: FIELD_BOX_H, fill: "none", stroke: "#000000", "stroke-width": 2.82 }, fieldLayer);
 
-  // 2. Title Line
+  // 2. Title Line (exact 1:1 auto-shrink & 2-line wrap matching draw.html)
   const titleStr = (titleOverride || card.titleLine || card.src || "").trim();
   if (titleStr) {
+    const layout = (function() {
+      const maxW = FIELD_W - 4;
+      const baseSize = 21.5;
+      const minSingleSize = 14.5;
+      const measure = (str, fs) => {
+        if (!window._titleMeasureCtx) {
+          const c = document.createElement("canvas");
+          window._titleMeasureCtx = c.getContext("2d");
+        }
+        window._titleMeasureCtx.font = `800 ${fs}px Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif`;
+        return window._titleMeasureCtx.measureText(str).width;
+      };
+      const w0 = measure(titleStr, baseSize);
+      if (w0 <= maxW) return { lines: [titleStr], fontSize: baseSize };
+      let shrunk = Math.floor((baseSize * (maxW / w0)) * 10) / 10;
+      while (shrunk > minSingleSize && measure(titleStr, shrunk) > maxW) {
+        shrunk = Math.round((shrunk - 0.3) * 10) / 10;
+      }
+      if (shrunk >= minSingleSize && measure(titleStr, shrunk) <= maxW) {
+        return { lines: [titleStr], fontSize: shrunk };
+      }
+      let wrapSize = 15.5;
+      const mid = Math.floor(titleStr.length / 2);
+      let splitIdx = -1, bestDist = Infinity;
+      for (let i = 1; i < titleStr.length - 1; i++) {
+        if (titleStr[i] === " " || titleStr[i] === "/") {
+          const idx = titleStr[i] === "/" ? i + 1 : i;
+          const d = Math.abs(idx - mid);
+          if (d < bestDist) { bestDist = d; splitIdx = idx; }
+        }
+      }
+      const l1 = (splitIdx > 0 ? titleStr.slice(0, splitIdx) : titleStr.slice(0, mid)).trim();
+      const l2 = (splitIdx > 0 ? titleStr.slice(splitIdx) : titleStr.slice(mid)).trim();
+      const lines = [l1, l2].filter(Boolean);
+      const maxLw = Math.max(...lines.map(l => measure(l, wrapSize)));
+      if (maxLw > maxW) {
+        wrapSize = Math.max(10, Math.floor((wrapSize * (maxW / maxLw)) * 10) / 10);
+        while (wrapSize > 10 && Math.max(...lines.map(l => measure(l, wrapSize))) > maxW) {
+          wrapSize = Math.round((wrapSize - 0.3) * 10) / 10;
+        }
+      }
+      return { lines, fontSize: wrapSize };
+    })();
+
+    const isTwoLines = layout.lines.length > 1;
     const t = elSvg("text", {
-      x: FIELD_LEFT, y: 55, fill: "#000000", "font-size": 21.5, "font-weight": 800,
-      "font-family": 'Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif'
+      x: FIELD_LEFT, y: isTwoLines ? 36 : 55, fill: "#000000",
+      "font-size": layout.fontSize, "font-weight": 800,
+      "font-family": 'Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif',
+      "text-anchor": "start", "dominant-baseline": "alphabetic"
     }, svg);
-    t.textContent = titleStr;
+    if (isTwoLines) {
+      layout.lines.forEach((ln, idx) => {
+        const ts = elSvg("tspan", { x: FIELD_LEFT, dy: idx === 0 ? 0 : Math.round(layout.fontSize * 1.25) }, t);
+        ts.textContent = ln;
+      });
+    } else {
+      t.textContent = layout.lines[0];
+    }
   }
 
   const elements = Array.isArray(card.elements) ? card.elements : [];
@@ -8880,26 +8956,27 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
     }
   });
 
-  // 5. Players
+  // 5. Players (exact 1:1 matching draw.html)
   elements.filter(e => e.type === "player").forEach(el => {
-    const col = el.color || "#111827", r = el.size || OFF_ICON_R;
+    const col = el.color || "#111827", r = el.size || (el.shape === "text" ? 22 : OFF_ICON_R);
     if (el.shape === "circle") {
-      elSvg("circle", { cx: el.x, cy: el.y, r, fill: "#ffffff", stroke: col, "stroke-width": 2.4 }, playerLayer);
+      elSvg("circle", { cx: el.x, cy: el.y, r, fill: "#ffffff", stroke: col, "stroke-width": 2.8 }, playerLayer);
     } else if (el.shape === "filledCircle") {
-      elSvg("circle", { cx: el.x, cy: el.y, r, fill: col, stroke: col, "stroke-width": 2.4 }, playerLayer);
+      elSvg("circle", { cx: el.x, cy: el.y, r, fill: col, stroke: col, "stroke-width": 2.5 }, playerLayer);
     } else if (el.shape === "square" || el.shape === "squareX") {
-      elSvg("rect", { x: el.x - r, y: el.y - r, width: r * 2, height: r * 2, fill: "#ffffff", stroke: col, "stroke-width": 2.4 }, playerLayer);
+      elSvg("rect", { x: el.x - r, y: el.y - r, width: r * 2, height: r * 2, fill: "#ffffff", stroke: col, "stroke-width": 2.8 }, playerLayer);
       if (el.shape === "squareX") {
-        elSvg("line", { x1: el.x - r, y1: el.y - r, x2: el.x + r, y2: el.y + r, stroke: col, "stroke-width": 2.1 }, playerLayer);
-        elSvg("line", { x1: el.x + r, y1: el.y - r, x2: el.x - r, y2: el.y + r, stroke: col, "stroke-width": 2.1 }, playerLayer);
+        elSvg("line", { x1: el.x - r, y1: el.y - r, x2: el.x + r, y2: el.y + r, stroke: col, "stroke-width": 1.5 }, playerLayer);
+        elSvg("line", { x1: el.x + r, y1: el.y - r, x2: el.x - r, y2: el.y + r, stroke: col, "stroke-width": 1.5 }, playerLayer);
       }
     } else if (el.shape === "triangle") {
-      elSvg("polygon", { points: `${el.x},${el.y - r * 1.1} ${el.x - r * 1.1},${el.y + r * 0.9} ${el.x + r * 1.1},${el.y + r * 0.9}`, fill: "#ffffff", stroke: col, "stroke-width": 2.4, "stroke-linejoin": "round" }, playerLayer);
+      elSvg("polygon", { points: `${el.x},${el.y - r * 1.1} ${el.x - r * 1.1},${el.y + r * 0.9} ${el.x + r * 1.1},${el.y + r * 0.9}`, fill: "#ffffff", stroke: col, "stroke-width": 2.8, "stroke-linejoin": "round" }, playerLayer);
     }
     if (el.label) {
-      const fSize = el.shape === "text" ? Math.max(18, el.size || 21) : Math.max(10, Math.round(r * (el.label.length >= 2 ? 0.96 : 1.18)));
+      const isPlainText = el.shape === "text";
+      const fSize = isPlainText ? (el.size || 22) : Math.min(r * 1.15, el.label.length > 2 ? r * 0.78 : r * 1.05);
       const t = elSvg("text", {
-        x: el.x, y: el.y + (el.shape === "triangle" ? 3 : 0.5),
+        x: el.x, y: el.y + (el.shape === "triangle" ? r * 0.25 : 0.5),
         fill: el.shape === "filledCircle" ? "#ffffff" : col,
         "font-size": fSize, "font-weight": 800,
         "font-family": 'Arial, "Hiragino Kaku Gothic ProN", sans-serif',
