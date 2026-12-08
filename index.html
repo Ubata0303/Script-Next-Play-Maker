@@ -1554,6 +1554,48 @@
       padding: 2px 9px;
       border-radius: 9999px;
     }
+    .pdf-modal-pos {
+      font-size: 12px;
+      font-weight: 800;
+      color: #475569;
+      background: #E2E8F0;
+      padding: 2px 9px;
+      border-radius: 9999px;
+      white-space: nowrap;
+    }
+    .pdf-modal-nav {
+      position: fixed;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 10002;
+      width: 48px;
+      height: 68px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: 14px;
+      background: rgba(15, 23, 42, 0.72);
+      color: #FFFFFF;
+      font-size: 28px;
+      font-weight: 700;
+      line-height: 1;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+      transition: background 0.15s, transform 0.15s, opacity 0.15s;
+      user-select: none;
+    }
+    .pdf-modal-nav:hover:not(:disabled) {
+      background: rgba(37, 99, 235, 0.92);
+      transform: translateY(-50%) scale(1.06);
+    }
+    .pdf-modal-nav:disabled {
+      opacity: 0.22;
+      cursor: default;
+    }
+    .pdf-modal-nav.prev { left: 16px; }
+    .pdf-modal-nav.next { right: 16px; }
+    .pdf-modal-nav.visible { display: inline-flex; }
     .pdf-modal-close {
       appearance: none;
       border: 1px solid #CBD5E1;
@@ -2650,10 +2692,13 @@
 
 <!-- PDF Diagram Popup Modal -->
 <div id="pdfModalOverlay" class="pdf-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="pdfModalTitle">
+  <button type="button" id="pdfModalPrev" class="pdf-modal-nav prev" aria-label="前のプレー" title="前のプレー (←)" onclick="event.stopPropagation(); pdfModalStep(-1);">‹</button>
+  <button type="button" id="pdfModalNext" class="pdf-modal-nav next" aria-label="次のプレー" title="次のプレー (→)" onclick="event.stopPropagation(); pdfModalStep(1);">›</button>
   <div class="pdf-modal-box" onclick="event.stopPropagation();">
     <div class="pdf-modal-header">
       <div class="pdf-modal-title-wrap">
         <span id="pdfModalTitle" class="pdf-modal-title"></span>
+        <span id="pdfModalPos" class="pdf-modal-pos" style="display:none;"></span>
         <span id="pdfModalBadge" class="pdf-modal-badge"></span>
       </div>
       <button type="button" id="pdfModalClose" class="pdf-modal-close" aria-label="閉じる" title="閉じる (Esc)">✕</button>
@@ -6093,6 +6138,77 @@ window.downloadScriptPdf = async function(mode = "practice", btn = null) {
 };
 
 let pdfModalRenderSeq = 0;
+let pdfModalNavState = { items: [], idx: -1, histId: null };
+
+function buildPdfModalNavList(srcText, histId, triggerEl) {
+  const items = [];
+  if (histId) {
+    const histEntry = loadPracticeHistory().find(e => e.id === histId);
+    if (histEntry && Array.isArray(histEntry.rows)) {
+      histEntry.rows.forEach((r, ri) => {
+        const sk = r.src || String(r.formatted || "").split("/")[0].trim();
+        if (!sk) return;
+        const hasDraw = typeof matchDrawingCardsForHistory === "function" && matchDrawingCardsForHistory(sk, histEntry).length > 0;
+        const hasPdf = matchPdfPages(sk).length > 0;
+        if (hasDraw || hasPdf) {
+          items.push({ src: sk, histId, label: `#${r.no || (ri + 1)}` });
+        }
+      });
+    }
+    return items;
+  }
+  const container = triggerEl && triggerEl.closest ? (triggerEl.closest("tbody") || triggerEl.closest(".clip-list") || triggerEl.closest("table")) : null;
+  if (container) {
+    const btns = Array.from(container.querySelectorAll("button.pb-src-link, button.clip-badge.pdf-link"));
+    btns.forEach(b => {
+      const oc = b.getAttribute("onclick") || "";
+      const m = oc.match(/openPdfModal\(\s*'((?:\\'|[^'])*)'/);
+      if (m) {
+        const sk = m[1].replace(/\\'/g, "'").replace(/\\\\/g, "\\");
+        items.push({ src: sk, histId: null, btn: b });
+      }
+    });
+  }
+  return items;
+}
+
+function updatePdfModalNavUI() {
+  const prevBtn = document.getElementById("pdfModalPrev");
+  const nextBtn = document.getElementById("pdfModalNext");
+  const posEl = document.getElementById("pdfModalPos");
+  const total = pdfModalNavState.items.length;
+  const idx = pdfModalNavState.idx;
+  const show = total > 1 && idx >= 0;
+  if (prevBtn) {
+    prevBtn.classList.toggle("visible", show);
+    prevBtn.disabled = !show || idx <= 0;
+  }
+  if (nextBtn) {
+    nextBtn.classList.toggle("visible", show);
+    nextBtn.disabled = !show || idx >= total - 1;
+  }
+  if (posEl) {
+    if (show) {
+      const curItem = pdfModalNavState.items[idx];
+      posEl.textContent = curItem && curItem.label
+        ? `${curItem.label} (${idx + 1} / ${total})`
+        : `${idx + 1} / ${total}`;
+      posEl.style.display = "inline-block";
+    } else {
+      posEl.style.display = "none";
+    }
+  }
+}
+
+window.pdfModalStep = function(delta) {
+  const { items, idx } = pdfModalNavState;
+  if (!items.length || idx < 0) return;
+  const nextIdx = idx + delta;
+  if (nextIdx < 0 || nextIdx >= items.length) return;
+  pdfModalNavState.idx = nextIdx;
+  const target = items[nextIdx];
+  openPdfModal(target.src, target.histId, { keepNav: true });
+};
 
 window.pbResetHistoryDrawing = async function(histId, cardId, srcText) {
   if (!histId || !cardId) return;
@@ -6107,15 +6223,30 @@ window.pbResetHistoryDrawing = async function(histId, cardId, srcText) {
     savePracticeHistoryList(list);
   }
   if (typeof renderPracticeHistory === "function") renderPracticeHistory();
-  openPdfModal(srcText, histId);
+  openPdfModal(srcText, histId, { keepNav: true });
 };
 
-window.openPdfModal = async function(srcText, histId = null) {
+window.openPdfModal = async function(srcText, histId = null, opts = null) {
   const overlay = document.getElementById("pdfModalOverlay");
   const titleEl = document.getElementById("pdfModalTitle");
   const badgeEl = document.getElementById("pdfModalBadge");
   const bodyEl = document.getElementById("pdfModalBody");
   if (!overlay || !bodyEl) return;
+
+  if (!opts || !opts.keepNav) {
+    const ev = typeof window !== "undefined" ? window.event : null;
+    const triggerEl = (ev && (ev.currentTarget || ev.target)) || null;
+    const items = buildPdfModalNavList(srcText, histId, triggerEl);
+    let foundIdx = -1;
+    if (triggerEl && !histId) {
+      foundIdx = items.findIndex(it => it.btn === triggerEl);
+    }
+    if (foundIdx < 0) {
+      foundIdx = items.findIndex(it => it.src === srcText);
+    }
+    pdfModalNavState = { items, idx: foundIdx, histId };
+  }
+  updatePdfModalNavUI();
 
   const histEntry = histId ? loadPracticeHistory().find(e => e.id === histId) : null;
   const liveCards = histEntry && typeof matchDrawingCardsForHistory === "function"
@@ -6249,8 +6380,15 @@ window.closePdfModal = function() {
   if (overlay) overlay.addEventListener("click", closePdfModal);
   if (closeBtn) closeBtn.addEventListener("click", closePdfModal);
   document.addEventListener("keydown", e => {
-    if (e.key === "Escape" && overlay && overlay.classList.contains("open")) {
+    if (!overlay || !overlay.classList.contains("open")) return;
+    if (e.key === "Escape") {
       closePdfModal();
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      pdfModalStep(-1);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      pdfModalStep(1);
     }
   });
 })();

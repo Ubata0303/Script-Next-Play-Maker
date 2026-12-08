@@ -2092,13 +2092,13 @@
   <!-- LEFT SIDEBAR -->
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-tabs">
-      <button class="sidebar-tab active" data-tab="tools">描画ツール</button>
+      <button class="sidebar-tab" data-tab="tools">描画ツール</button>
       <button class="sidebar-tab" data-tab="templates">テンプレ</button>
-      <button class="sidebar-tab" data-tab="deck">カード (<span id="deckCount">1</span>)</button>
+      <button class="sidebar-tab active" data-tab="deck">カード (<span id="deckCount">1</span>)</button>
     </div>
 
     <!-- TAB 1: SYMBOLS & STAMPS -->
-    <div class="sidebar-body" id="tab-tools">
+    <div class="sidebar-body" id="tab-tools" style="display:none;">
       <!-- Offense Symbols -->
       <div class="panel-section">
         <div class="section-title">
@@ -2153,7 +2153,7 @@
     </div>
 
     <!-- TAB 3: CARD DECK -->
-    <div class="sidebar-body" id="tab-deck" style="display:none;">
+    <div class="sidebar-body" id="tab-deck">
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
         <button class="btn primary" id="btnNewCard">＋ 新規カード</button>
         <button class="btn" id="btnDupCard">❐ 複製</button>
@@ -9996,9 +9996,40 @@
     a.href = activeWsId ? `index.html?ws=${encodeURIComponent(activeWsId)}` : 'index.html';
   }
 
+  function setDeepLinkLoadingOverlay(visible, msg = '📝 スクリプト専用データを読み込み中...') {
+    let ov = document.getElementById('deepLinkLoadingOverlay');
+    if (visible) {
+      if (!ov) {
+        ov = document.createElement('div');
+        ov.id = 'deepLinkLoadingOverlay';
+        ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(248,250,252,0.88);backdrop-filter:blur(3px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;font-family:inherit;';
+        ov.innerHTML = `<div style="width:36px;height:36px;border:3.5px solid #cbd5e1;border-top-color:#2563eb;border-radius:50%;animation:spin 0.8s linear infinite;"></div><div id="deepLinkLoadingMsg" style="font-size:14px;font-weight:800;color:#1e293b;"></div><div style="font-size:12px;color:#64748b;">数秒で専用編集画面に切り替わります</div>`;
+        if (!document.getElementById('deepLinkSpinStyle')) {
+          const st = document.createElement('style');
+          st.id = 'deepLinkSpinStyle';
+          st.textContent = '@keyframes spin{to{transform:rotate(360deg)}}';
+          document.head.appendChild(st);
+        }
+        document.body.appendChild(ov);
+      }
+      const m = document.getElementById('deepLinkLoadingMsg');
+      if (m) m.textContent = msg;
+      ov.style.display = 'flex';
+    } else if (ov) {
+      ov.style.display = 'none';
+    }
+  }
+
   function initFirebase() {
     updateScriptBackLink();
+    const initUrlP = parseUrlLinkParams();
+    if (initUrlP.histId) {
+      setDeepLinkLoadingOverlay(true, '📝 スクリプト専用データを読み込み中...');
+    } else if (initUrlP.src || initUrlP.game) {
+      setDeepLinkLoadingOverlay(true, '🎨 試合の作図データを読み込み中...');
+    }
     if (typeof firebase === 'undefined' || !firebase.initializeApp) {
+      setDeepLinkLoadingOverlay(false);
       updateCloudButtonUI();
       return;
     }
@@ -10006,6 +10037,7 @@
       if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
       fbAuth = firebase.auth();
       fbDb = firebase.firestore();
+      try { fbDb.settings({ experimentalAutoDetectLongPolling: true }); } catch (_) {}
       fbAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
       fbAuth.onAuthStateChanged(user => {
         cloudUser = user || null;
@@ -10014,6 +10046,7 @@
           subscribeWorkspacesList();
           subscribeSharedTemplates();
         } else {
+          setDeepLinkLoadingOverlay(false);
           leaveCloudRoom(false);
           if (unsubWorkspaces) { unsubWorkspaces(); unsubWorkspaces = null; }
           if (unsubTemplatesDoc) { unsubTemplatesDoc(); unsubTemplatesDoc = null; }
@@ -10025,6 +10058,7 @@
         updateCloudButtonUI();
       });
     } catch (err) {
+      setDeepLinkLoadingOverlay(false);
       console.warn('Firebase init failed (offline mode):', err);
     }
   }
@@ -10845,7 +10879,12 @@
   }
 
   async function openWorkspaceGame(wsId, wsName, gameName, focusSrc = '', focusDocId = '', histId = '') {
-    if (!fbDb || !cloudUser) return;
+    if (!fbDb || !cloudUser) { setDeepLinkLoadingOverlay(false); return; }
+    const wsRef = fbDb.collection('workspaces').doc(wsId);
+    const histFetchPromise = histId
+      ? wsRef.collection('history').doc(histId).get().catch(e => { console.warn('History fetch error:', e); return null; })
+      : Promise.resolve(null);
+
     if (activeWsId !== wsId) {
       await attachWorkspaceListeners(wsId);
     }
@@ -10868,19 +10907,14 @@
       localStorage.setItem(CLOUD_GAME_KEY, activeGameName);
     }
 
-    const wsRef = fbDb.collection('workspaces').doc(wsId);
     if (activeHistoryId) {
-      try {
-        const hSnap = await wsRef.collection('history').doc(activeHistoryId).get();
-        if (hSnap.exists && hSnap.data()) {
-          const hData = hSnap.data();
-          activeHistoryEntry = { id: activeHistoryId, ...deepClone(hData) };
-          if (hData.customDrawings) {
-            activeHistoryCustomDrawings = deepClone(hData.customDrawings);
-          }
+      const hSnap = await histFetchPromise;
+      if (hSnap && hSnap.exists && hSnap.data()) {
+        const hData = hSnap.data();
+        activeHistoryEntry = { id: activeHistoryId, ...deepClone(hData) };
+        if (hData.customDrawings) {
+          activeHistoryCustomDrawings = deepClone(hData.customDrawings);
         }
-      } catch (e) {
-        console.warn('History customDrawings fetch error:', e);
       }
       unsubHistoryDoc = wsRef.collection('history').doc(activeHistoryId).onSnapshot(snap => {
         if (!snap.exists || !activeHistoryId) return;
@@ -10912,6 +10946,7 @@
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
     renderAll();
     isApplyingRemote = false;
+    setDeepLinkLoadingOverlay(false);
 
     // Subscribe to presence for this workspace
     unsubPresenceCol = wsRef.collection('presence').onSnapshot(snap => {
