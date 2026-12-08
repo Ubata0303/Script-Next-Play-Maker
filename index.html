@@ -1212,7 +1212,42 @@
       margin-top: 10px;
       background: #F8FAFC;
       overflow: hidden;
+      transition: box-shadow 0.12s, opacity 0.12s;
     }
+    .pb-hist-item.pb-hist-dragging-active {
+      position: relative;
+      z-index: 20;
+      box-shadow: 0 8px 20px rgba(37, 99, 235, 0.22);
+      background: #EFF6FF !important;
+      cursor: grabbing;
+    }
+    .pb-hist-item.drop-above { box-shadow: inset 0 3px 0 #2563EB; }
+    .pb-hist-item.drop-below { box-shadow: inset 0 -3px 0 #2563EB; }
+    .pb-drag-handle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #94A3B8;
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: -1px;
+      padding: 2px 5px;
+      border-radius: 5px;
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+    }
+    .pb-drag-handle:hover { background: #E2E8F0; color: #334155; }
+    tr.pb-hist-row { cursor: grab; transition: opacity 0.12s; }
+    tr.pb-hist-row.pb-hist-dragging-active {
+      position: relative;
+      z-index: 20;
+      box-shadow: 0 6px 16px rgba(37, 99, 235, 0.2);
+      cursor: grabbing;
+    }
+    tr.pb-hist-row.pb-hist-dragging-active td { background: #EFF6FF !important; }
+    tr.pb-hist-row.drop-above td { box-shadow: inset 0 3px 0 #2563EB; }
+    tr.pb-hist-row.drop-below td { box-shadow: inset 0 -3px 0 #2563EB; }
     .pb-hist-summary {
       list-style: none;
       padding: 12px 16px;
@@ -2601,6 +2636,7 @@
       </div>
       <button type="submit" id="fbLoginSubmit" class="fb-login-btn">ログイン</button>
     </form>
+    <button type="button" id="fbLoginResetPwBtn" style="margin-top:8px;width:100%;padding:7px;background:none;border:none;color:#2563EB;font-size:12px;font-weight:700;cursor:pointer;">🔑 パスワードを設定・再設定（メール送信）</button>
     <button type="button" id="fbLoginOfflineBtn" class="fb-login-local">ログインせずローカルのみで使う</button>
   </div>
 </div>
@@ -5018,6 +5054,15 @@ function renderPracticeScript() {
 const PB_HIST_KEY = "scout_practice_history_v1";
 const PB_HIST_MAX = 30;
 
+function sortPracticeHistoryList(list) {
+  return [...(list || [])].sort((a, b) => {
+    const oa = typeof a.sortOrder === "number" ? a.sortOrder : Number.MAX_SAFE_INTEGER;
+    const ob = typeof b.sortOrder === "number" ? b.sortOrder : Number.MAX_SAFE_INTEGER;
+    if (oa !== ob) return oa - ob;
+    return (b.date || "").localeCompare(a.date || "") || (b.id > a.id ? 1 : -1);
+  });
+}
+
 function loadPracticeHistory() {
   if (typeof isCloudActive === "function" && isCloudActive()) {
     return Array.isArray(CLOUD_STATE.history) ? CLOUD_STATE.history : [];
@@ -5044,12 +5089,15 @@ function savePracticeHistoryEntry(dateStr, memo, rows, overwriteId = null) {
   const sRun = rows.filter(r => r.type === "Run").length;
   const sPass = rows.filter(r => r.type === "Pass").length;
   const prevEntry = overwriteId ? loadPracticeHistory().find(e => e.id === overwriteId) : null;
+  const curList = loadPracticeHistory();
+  const minOrder = curList.reduce((m, e) => (typeof e.sortOrder === "number" && e.sortOrder < m ? e.sortOrder : m), 0);
   const entry = {
     id: overwriteId || (Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
     date: dateStr,
     memo: memo,
     runCount: sRun,
     passCount: sPass,
+    sortOrder: (prevEntry && typeof prevEntry.sortOrder === "number") ? prevEntry.sortOrder : (minOrder - 1),
     ...(prevEntry && prevEntry.customDrawings ? { customDrawings: prevEntry.customDrawings } : {}),
     rows: rows.map(r => ({
       no: r.no,
@@ -5071,14 +5119,12 @@ function savePracticeHistoryEntry(dateStr, memo, rows, overwriteId = null) {
   };
   if (typeof isCloudActive === "function" && isCloudActive()) {
     const filtered = (CLOUD_STATE.history || []).filter(e => e.id !== entry.id);
-    CLOUD_STATE.history = [entry, ...filtered];
-    CLOUD_STATE.history.sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.id > a.id ? 1 : -1));
+    CLOUD_STATE.history = sortPracticeHistoryList([entry, ...filtered]);
     cloudSaveHistoryEntry(entry);
   } else {
     const list = loadPracticeHistory().filter(e => e.id !== entry.id);
     list.unshift(entry);
-    list.sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.id > a.id ? 1 : -1));
-    savePracticeHistoryList(list);
+    savePracticeHistoryList(sortPracticeHistoryList(list));
   }
   renderPracticeHistory();
   renderPracticePool();
@@ -5216,9 +5262,155 @@ window.pbCopyHistory = async function(id, btn) {
   }
 };
 
+function pbReorderHistoryEntry(fromIdx, toIdx, insertAbove) {
+  const list = [...loadPracticeHistory()];
+  if (fromIdx < 0 || fromIdx >= list.length || toIdx < 0 || toIdx >= list.length || fromIdx === toIdx) return;
+  const [moved] = list.splice(fromIdx, 1);
+  let targetIdx = fromIdx < toIdx ? toIdx - 1 : toIdx;
+  if (!insertAbove) targetIdx += 1;
+  targetIdx = Math.max(0, Math.min(list.length, targetIdx));
+  list.splice(targetIdx, 0, moved);
+  list.forEach((item, idx) => { item.sortOrder = idx; });
+
+  if (typeof isCloudActive === "function" && isCloudActive()) {
+    CLOUD_STATE.history = list;
+    const wsRef = CLOUD_STATE.db.collection("workspaces").doc(CLOUD_STATE.wsId);
+    const batch = CLOUD_STATE.db.batch();
+    list.forEach(item => {
+      batch.set(wsRef.collection("history").doc(item.id), { sortOrder: item.sortOrder }, { merge: true });
+    });
+    batch.commit().catch(err => console.error("Reorder history error:", err));
+  } else {
+    savePracticeHistoryList(list);
+  }
+  renderPracticeHistory();
+}
+
+function pbReorderHistoryRow(histId, fromRowIdx, toRowIdx, insertAbove) {
+  const list = loadPracticeHistory();
+  const entry = list.find(e => e.id === histId);
+  if (!entry || !Array.isArray(entry.rows)) return;
+  if (fromRowIdx < 0 || fromRowIdx >= entry.rows.length || toRowIdx < 0 || toRowIdx >= entry.rows.length || fromRowIdx === toRowIdx) return;
+  const [moved] = entry.rows.splice(fromRowIdx, 1);
+  let targetIdx = fromRowIdx < toRowIdx ? toRowIdx - 1 : toRowIdx;
+  if (!insertAbove) targetIdx += 1;
+  targetIdx = Math.max(0, Math.min(entry.rows.length, targetIdx));
+  entry.rows.splice(targetIdx, 0, moved);
+  entry.rows.forEach((r, i) => { r.no = i + 1; });
+
+  if (typeof isCloudActive === "function" && isCloudActive()) {
+    cloudSaveHistoryEntry(entry);
+  } else {
+    savePracticeHistoryList(list);
+  }
+  renderPracticeHistory();
+}
+
+function bindVerticalDragSort({ container, items, getTrigger, getIndex, onDrop }) {
+  if (!container || !items.length) return;
+  items.forEach(itemEl => {
+    const triggerEl = getTrigger(itemEl);
+    if (!triggerEl) return;
+    triggerEl.addEventListener("pointerdown", ev => {
+      if (ev.pointerType === "mouse" && ev.button !== 0) return;
+      if (ev.target && ev.target.closest("button, a, input, select, textarea")) return;
+      // On touch devices, require grabbing the handle so normal page scrolling stays smooth
+      if (ev.pointerType === "touch" && (!ev.target || !ev.target.closest(".pb-drag-handle"))) return;
+
+      const fromIdx = getIndex(itemEl);
+      const startY = ev.clientY;
+      let moved = false;
+      let containerRect = null;
+      let itemRect = null;
+      let targetIdx = null;
+      let targetIsAbove = true;
+
+      const clearIndicators = () => {
+        items.forEach(el => el.classList.remove("drop-above", "drop-below"));
+      };
+
+      const onMove = moveEv => {
+        const rawDy = moveEv.clientY - startY;
+        if (!moved) {
+          if (Math.abs(rawDy) < 4) return;
+          moved = true;
+          containerRect = container.getBoundingClientRect();
+          itemRect = itemEl.getBoundingClientRect();
+          itemEl.classList.add("pb-hist-dragging-active");
+          document.body.style.userSelect = "none";
+        }
+        const minDy = containerRect.top - itemRect.top;
+        const maxDy = containerRect.bottom - itemRect.bottom;
+        const dy = Math.max(minDy, Math.min(maxDy, rawDy));
+        itemEl.style.transform = `translateY(${dy}px)`;
+
+        const clampedY = Math.max(containerRect.top, Math.min(containerRect.bottom, moveEv.clientY));
+        clearIndicators();
+        targetIdx = null;
+        let bestEl = null;
+        let bestDist = Infinity;
+        items.forEach(sib => {
+          if (sib === itemEl) return;
+          const r = sib.getBoundingClientRect();
+          const mid = r.top + r.height / 2;
+          const dist = Math.abs(clampedY - mid);
+          if (clampedY >= r.top && clampedY <= r.bottom) {
+            bestEl = sib;
+            bestDist = -1;
+          } else if (bestDist >= 0 && dist < bestDist) {
+            bestDist = dist;
+            bestEl = sib;
+          }
+        });
+        if (bestEl) {
+          const r = bestEl.getBoundingClientRect();
+          targetIdx = getIndex(bestEl);
+          targetIsAbove = clampedY < (r.top + r.height / 2);
+          bestEl.classList.add(targetIsAbove ? "drop-above" : "drop-below");
+        }
+      };
+
+      const cleanup = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        itemEl.classList.remove("pb-hist-dragging-active");
+        itemEl.style.transform = "";
+        document.body.style.userSelect = "";
+        clearIndicators();
+      };
+
+      const onCancel = () => cleanup();
+
+      const onUp = () => {
+        const didMove = moved;
+        const dropIdx = targetIdx;
+        const dropAbove = targetIsAbove;
+        cleanup();
+        if (didMove) {
+          const suppressClick = clickEv => {
+            clickEv.preventDefault();
+            clickEv.stopPropagation();
+          };
+          triggerEl.addEventListener("click", suppressClick, { capture: true, once: true });
+          setTimeout(() => triggerEl.removeEventListener("click", suppressClick, { capture: true }), 100);
+          if (dropIdx !== null && dropIdx !== fromIdx) {
+            onDrop(fromIdx, dropIdx, dropAbove);
+          }
+        }
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+    });
+  });
+}
+
 function renderPracticeHistory() {
   const box = document.getElementById("pbHistoryBox");
   if (!box) return;
+  const openIds = new Set(Array.from(box.querySelectorAll("details.pb-hist-item[open]")).map(el => el.getAttribute("data-hist-id")).filter(Boolean));
   const list = loadPracticeHistory();
   const dash = '<span style="color:var(--text-light)">—</span>';
 
@@ -5236,15 +5428,17 @@ function renderPracticeHistory() {
     <div class="pb-hist-card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
         <div style="font-size:15px;font-weight:800;color:#0F172A;">📅 保存済みスクリプト履歴（${list.length}件 / 最大${PB_HIST_MAX}件）</div>
-        <span style="font-size:12px;color:var(--text-muted);">行をクリックするとその日のプレー一覧が開きます</span>
+        <span style="font-size:12px;color:var(--text-muted);">行をクリックで展開・⋮⋮ ドラッグで順番を変更できます</span>
       </div>
-      ${list.map(e => {
+      ${list.map((e, ei) => {
         const total = e.rows.length;
         const rPct = total ? Math.round((e.runCount || 0) / total * 100) : 0;
+        const isOpen = openIds.has(e.id) ? "open" : "";
         return `
-          <details class="pb-hist-item">
-            <summary class="pb-hist-summary">
-              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <details class="pb-hist-item" data-hist-id="${escapeHtml(e.id)}" data-hist-idx="${ei}" ${isOpen}>
+            <summary class="pb-hist-summary" data-card-drag-idx="${ei}">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="pb-drag-handle" title="ドラッグしてスクリプトの順番を変更">⋮⋮</span>
                 <span class="pb-hist-date">📅 ${escapeHtml(e.date)}</span>
                 ${e.memo ? `<span class="pb-hist-memo">${escapeHtml(e.memo)}</span>` : ""}
                 <span style="font-size:12.5px;color:#475569;font-weight:600;">${total}プレー ・ ラン ${rPct}% (${e.runCount || 0}) / パス ${100 - rPct}% (${e.passCount || 0})</span>
@@ -5278,8 +5472,8 @@ function renderPracticeHistory() {
                       ? `<button type="button" class="pb-src-link" style="font-size:12px;" onclick="openPdfModal('${escapeJs(srcKey)}', '${escapeJs(e.id)}')" title="${hasDraw ? "クリックしてこのスクリプト専用の絵を表示・編集（元の絵には影響しません）" : `クリックしてプレー図を表示（${pdfPages.length}ページ）`}">${escapeHtml(r.formatted)}</button>${customBadge}`
                       : `${escapeHtml(r.formatted)}`;
                     return `
-                    <tr>
-                      <td class="num">${r.no}</td>
+                    <tr class="pb-hist-row" data-hist-id="${escapeHtml(e.id)}" data-row-idx="${ri}">
+                      <td class="num"><span class="pb-drag-handle" style="font-size:12px;margin-right:2px;" title="ドラッグして順番を変更">⋮⋮</span>${r.no}</td>
                       <td><span class="pb-depth ${depthClass(dp)}">${escapeHtml(dp)}</span></td>
                       <td>${ballDisp ? escapeHtml(ballDisp) : dash}</td>
                       <td>${escapeHtml(r.situation)}</td>
@@ -5298,6 +5492,30 @@ function renderPracticeHistory() {
       }).join("")}
     </div>
   `;
+
+  // Bind vertical-only clamped drag & drop for history cards
+  const histCardContainer = box.querySelector(".pb-hist-card");
+  bindVerticalDragSort({
+    container: histCardContainer,
+    items: Array.from(box.querySelectorAll("details.pb-hist-item")),
+    getTrigger: el => el.querySelector("summary[data-card-drag-idx]"),
+    getIndex: el => Number(el.getAttribute("data-hist-idx")),
+    onDrop: (fromIdx, toIdx, isAbove) => pbReorderHistoryEntry(fromIdx, toIdx, isAbove)
+  });
+
+  // Bind vertical-only clamped drag & drop for play rows inside each saved script
+  box.querySelectorAll("details.pb-hist-item tbody").forEach(tbody => {
+    const rows = Array.from(tbody.querySelectorAll("tr.pb-hist-row"));
+    if (!rows.length) return;
+    const histId = rows[0].getAttribute("data-hist-id");
+    bindVerticalDragSort({
+      container: tbody,
+      items: rows,
+      getTrigger: el => el,
+      getIndex: el => Number(el.getAttribute("data-row-idx")),
+      onDrop: (fromRow, toRow, isAbove) => pbReorderHistoryRow(histId, fromRow, toRow, isAbove)
+    });
+  });
 }
 
 /* ==================== PDF DIAGRAM IMPORTER & POPUP VIEWER ==================== */
@@ -6229,8 +6447,7 @@ async function switchWorkspace(wsId) {
     // 1) Subscribe to history (real-time sync across all staff)
     CLOUD_STATE.unsubHistory = wsRef.collection("history").onSnapshot(snap => {
       if (seq !== wsSwitchSeq) return;
-      const list = snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
-      list.sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.id > a.id ? 1 : -1));
+      const list = sortPracticeHistoryList(snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) })));
       CLOUD_STATE.history = list.slice(0, PB_HIST_MAX);
       updateCloudUsageBadge();
       if (typeof renderPracticeHistory === "function") renderPracticeHistory();
@@ -6681,6 +6898,31 @@ function initFirebaseCloud() {
         }
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = "ログイン"; }
+      }
+    });
+  }
+
+  const resetPwBtn = document.getElementById("fbLoginResetPwBtn");
+  if (resetPwBtn) {
+    resetPwBtn.addEventListener("click", async () => {
+      const email = (document.getElementById("fbLoginEmail")?.value || "").trim();
+      const errEl = document.getElementById("fbLoginErr");
+      if (!email) {
+        if (errEl) {
+          errEl.textContent = "先にメールアドレスを入力してから押してください。";
+          errEl.style.display = "block";
+        }
+        return;
+      }
+      if (errEl) errEl.style.display = "none";
+      try {
+        await CLOUD_STATE.auth.sendPasswordResetEmail(email);
+        alert(`${email} 宛にパスワード設定・再設定用のメールを送信しました。\nメール内のリンクからパスワードを設定してください。`);
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = "メール送信に失敗しました: " + (err.message || "メールアドレスを確認してください。");
+          errEl.style.display = "block";
+        }
       }
     });
   }

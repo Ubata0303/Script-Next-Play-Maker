@@ -2573,15 +2573,15 @@
       <!-- Login Form (when signed out) -->
       <div id="cloudLoginView" style="display:flex;flex-direction:column;gap:10px;max-width:440px;margin:0 auto;">
         <div style="font-size:12px;color:#334155;line-height:1.55;">
-          チーム共通アカウントでログインすると、フォルダ・試合ごとにスカウトカードをクラウド保存し、全員でリアルタイム共同編集できます。
+          自分のメールアドレス（または共有アカウント）でログインすると、誰がどの試合・カードを編集中か表示しながら全員でリアルタイム共同編集できます。
         </div>
         <div class="form-row">
           <label>自分の表示名（他のメンバーに表示されます）</label>
-          <input type="text" id="inpCloudDisplayName" class="field-input" style="height:34px;" placeholder="例: 田中 / コーチA">
+          <input type="text" id="inpCloudDisplayName" class="field-input" style="height:34px;" placeholder="例: 田中 / 宇畑">
         </div>
         <div class="form-row">
-          <label>チーム共通メールアドレス</label>
-          <input type="email" id="inpCloudEmail" class="field-input" style="height:34px;" placeholder="例: team@nextplaymaker.com" autocomplete="username">
+          <label>メールアドレス</label>
+          <input type="email" id="inpCloudEmail" class="field-input" style="height:34px;" placeholder="例: your-name@gmail.com" autocomplete="username">
         </div>
         <div class="form-row">
           <label>パスワード</label>
@@ -2589,6 +2589,7 @@
         </div>
         <div id="cloudAuthError" style="display:none;font-size:12px;color:#dc2626;background:#fef2f2;border:1px solid #fecaca;border-radius:6px;padding:7px 10px;"></div>
         <button class="btn primary" id="btnCloudLogin" style="height:38px;">☁️ ログインして試合ライブラリを開く</button>
+        <button type="button" class="btn sm" id="btnCloudResetPw" style="align-self:flex-end;font-size:11.5px;">🔑 パスワードを設定・再設定（メール送信）</button>
       </div>
 
       <!-- Connected Hierarchical Game Library (when signed in) -->
@@ -9880,6 +9881,8 @@
   let wsExcelUpdatedAt = 0;
   let wsDrawingsMap = new Map(); // docId -> drawing doc data (live onSnapshot)
   let activePresences = [];
+  let selectedWsPresences = [];
+  let unsubModalPresence = null;
   let cloudGameSearch = '';
 
   let isApplyingRemote = false;
@@ -10023,6 +10026,10 @@
   }
 
   function getCloudUserName() {
+    const isSharedAcc = cloudUser && String(cloudUser.email || '').toLowerCase() === 'panthersaz1953@gmail.com';
+    if (!isSharedAcc && cloudUser && cloudUser.displayName && cloudUser.displayName.trim()) {
+      return cloudUser.displayName.trim();
+    }
     return (cloudDisplayName && cloudDisplayName.trim()) || (cloudUser && cloudUser.email ? cloudUser.email.split('@')[0] : 'メンバー');
   }
 
@@ -10265,8 +10272,16 @@
     activeHistoryId = '';
     activeHistoryCustomDrawings = {};
     if (unsubDrawingsCol) { unsubDrawingsCol(); unsubDrawingsCol = null; }
+    if (unsubModalPresence) { unsubModalPresence(); unsubModalPresence = null; }
+    selectedWsPresences = [];
 
     const wsRef = fbDb.collection('workspaces').doc(wsId);
+    unsubModalPresence = wsRef.collection('presence').onSnapshot(snap => {
+      if (mySeq !== attachSeq) return;
+      selectedWsPresences = [];
+      snap.forEach(doc => selectedWsPresences.push({ id: doc.id, ...doc.data() }));
+      renderCloudGameLibrary();
+    }, () => {});
     const wsMeta = workspacesCache.find(w => w.id === wsId) || null;
     const mem = wsMemoryCache.get(wsId);
 
@@ -10459,8 +10474,24 @@
     const wsObj = workspacesCache.find(w => w.id === selectedWsId);
     const wsName = (wsObj && wsObj.name) ? wsObj.name : selectedWsId;
 
+    const presList = (selectedWsId === activeWsId && activePresences.length) ? activePresences : selectedWsPresences;
+    const nowMs = Date.now();
+    const editorsByGame = new Map();
+    (presList || []).forEach(p => {
+      if (!p || p.id === CLIENT_ID || !p.game) return;
+      if (nowMs - (p.lastSeen || 0) >= 75000) return;
+      const name = p.userName || 'メンバー';
+      if (!editorsByGame.has(p.game)) editorsByGame.set(p.game, []);
+      const arr = editorsByGame.get(p.game);
+      if (!arr.includes(name)) arr.push(name);
+    });
+
     visibleGames.forEach(g => {
       const isCurrent = (activeWsId === selectedWsId && activeGameName === g.name);
+      const editors = editorsByGame.get(g.name);
+      const editorBadgeHtml = (editors && editors.length)
+        ? `<span style="display:inline-flex;align-items:center;gap:3px;padding:1px 7px;border-radius:999px;background:#fef3c7;color:#b45309;font-size:10.5px;font-weight:700;margin-left:6px;vertical-align:middle;">👤 ${escHtml(editors.join('・'))} 編集中</span>`
+        : '';
       const item = document.createElement('div');
       item.className = 'game-card-row' + (isCurrent ? ' active' : '');
       const metaParts = [];
@@ -10470,7 +10501,7 @@
       item.innerHTML = `
         <div style="min-width:0;flex:1;">
           <div style="font-weight:800;font-size:12.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-            ${escHtml(g.name)}
+            ${escHtml(g.name)}${editorBadgeHtml}
           </div>
           <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">
             ${escHtml(metaParts.join(' · '))}
@@ -10722,6 +10753,9 @@
       updateCloudButtonUI();
       updatePresenceUI();
       renderDeckList();
+      if (document.getElementById('cloudModal')?.classList.contains('open')) {
+        renderCloudGameLibrary();
+      }
     }, () => {});
     updateCloudPresence();
     presenceTimer = setInterval(updateCloudPresence, 30000);
@@ -11338,7 +11372,11 @@
       btn.disabled = true;
       btn.textContent = 'ログイン中...';
       try {
-        await fbAuth.signInWithEmailAndPassword(email, pw);
+        const cred = await fbAuth.signInWithEmailAndPassword(email, pw);
+        const isSharedAcc = String(email || '').toLowerCase() === 'panthersaz1953@gmail.com';
+        if (disp && !isSharedAcc && cred && cred.user && typeof cred.user.updateProfile === 'function') {
+          try { await cred.user.updateProfile({ displayName: disp }); } catch {}
+        }
         document.getElementById('inpCloudPassword').value = '';
         showToast('ログインしました！対戦校・試合を選択してください');
       } catch (err) {
@@ -11349,18 +11387,41 @@
         btn.textContent = '☁️ ログインして試合ライブラリを開く';
       }
     });
+    document.getElementById('btnCloudResetPw')?.addEventListener('click', async () => {
+      if (!fbAuth) return;
+      const email = (document.getElementById('inpCloudEmail').value || '').trim();
+      const errEl = document.getElementById('cloudAuthError');
+      if (!email) {
+        errEl.textContent = '先にメールアドレスを入力してから「パスワードを設定・再設定」を押してください';
+        errEl.style.display = 'block';
+        return;
+      }
+      errEl.style.display = 'none';
+      try {
+        await fbAuth.sendPasswordResetEmail(email);
+        alert(`${email} 宛にパスワード設定・再設定用のメールを送信しました。\nメール内のリンクからパスワードを設定してください。`);
+      } catch (err) {
+        errEl.textContent = 'メール送信失敗: ' + (err.message || 'メールアドレスを確認してください');
+        errEl.style.display = 'block';
+      }
+    });
     document.getElementById('btnCloudLogout')?.addEventListener('click', async () => {
       if (!fbAuth) return;
       leaveCloudRoom(true);
       await fbAuth.signOut();
       showToast('ログアウトしました');
     });
-    document.getElementById('btnCloudChangeName')?.addEventListener('click', () => {
+    document.getElementById('btnCloudChangeName')?.addEventListener('click', async () => {
       const next = prompt('表示名（他のメンバーに見える名前）を入力:', getCloudUserName());
       if (next && next.trim()) {
         cloudDisplayName = next.trim();
         localStorage.setItem(CLOUD_NAME_KEY, cloudDisplayName);
+        const isSharedAcc = cloudUser && String(cloudUser.email || '').toLowerCase() === 'panthersaz1953@gmail.com';
+        if (cloudUser && !isSharedAcc && typeof cloudUser.updateProfile === 'function') {
+          try { await cloudUser.updateProfile({ displayName: cloudDisplayName }); } catch {}
+        }
         renderCloudModalState();
+        updateCloudButtonUI();
         updateCloudPresence();
         showToast(`表示名を「${cloudDisplayName}」に変更しました`);
       }
