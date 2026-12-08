@@ -4,17 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Scout Live Report</title>
-  <!-- SheetJS (Local file first, CDN fallback) -->
-  <script src="xlsx.full.min.js"></script>
-  <script>
-    if (typeof XLSX === 'undefined') {
-      document.write('<script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"><\/script>');
-    }
-  </script>
-  <!-- Firebase Compat SDK (load before optional export/PDF CDNs so login never stalls) -->
+  <!-- Firebase Compat SDK FIRST so login & sync start immediately without waiting for SheetJS (881KB) -->
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+  <!-- SheetJS (deferred so it never blocks Firebase startup; CDN fallback on error) -->
+  <script defer src="xlsx.full.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js';document.head.appendChild(s);"></script>
   <!-- Optional Export/PDF CDNs (async so slow CDNs never block app startup or Firebase) -->
   <script async src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
   <script async src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" onload="if(typeof pdfjsLib!=='undefined'){pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';if(typeof PDF_STORE!=='undefined'&&Array.isArray(PDF_STORE.files)){PDF_STORE.files.forEach(function(e){if(e&&e.error==='PDF.js未読込'&&typeof indexPdfFile==='function')indexPdfFile(e);});}}"></script>
@@ -2165,7 +2160,7 @@
       <button type="button" id="btnWsAdd" class="ws-nav-icon-btn" title="新しい対戦校を追加">＋</button>
       <button type="button" id="btnWsDel" class="ws-nav-icon-btn del" title="現在の対戦校を削除">🗑</button>
     </div>
-    <span id="fbSyncBadge" class="fb-sync-badge offline">☁️ 未接続</span>
+    <span id="fbSyncBadge" class="fb-sync-badge syncing">⏳ 接続中...</span>
     <button type="button" id="fbUsageBadge" class="fb-usage-badge" style="display:none;" title="クリックでFirestore容量の内訳を表示">💾 計測中...</button>
     <button type="button" id="fbAuthBtn" class="fb-auth-btn">ログイン</button>
     <button class="btn-nav-import" id="btnNavSwitchImport">📂 ファイル変更</button>
@@ -3126,13 +3121,19 @@ async function idbSet(key, val) {
 }
 async function idbGet(key) {
   try {
-    const db = await openScoutDB();
-    return await new Promise((res, rej) => {
-      const tx = db.transaction("files", "readonly");
-      const req = tx.objectStore("files").get(key);
-      req.onsuccess = () => res(req.result);
-      req.onerror = () => rej(req.error);
-    });
+    const readP = (async () => {
+      const db = await openScoutDB();
+      return await new Promise((res, rej) => {
+        const tx = db.transaction("files", "readonly");
+        const req = tx.objectStore("files").get(key);
+        req.onsuccess = () => res(req.result);
+        req.onerror = () => rej(req.error);
+      });
+    })();
+    return await Promise.race([
+      readP,
+      new Promise(res => setTimeout(() => res(null), 2500))
+    ]);
   } catch (e) { return null; }
 }
 async function idbDel(key) {
@@ -6596,7 +6597,7 @@ async function loadWorkspacesAndOpen() {
     const urlWs = (() => { try { return new URLSearchParams(location.search).get("ws") || ""; } catch { return ""; } })();
     const savedId = urlWs || localStorage.getItem(WS_STORAGE_KEY);
     const target = CLOUD_STATE.workspaces.find(w => w.id === savedId) || CLOUD_STATE.workspaces[0];
-    await switchWorkspace(target.id);
+    await switchWorkspace(target.id, target);
     endCloudSync(false);
   } catch (err) {
     console.error("Workspace load error:", err);
@@ -6645,7 +6646,7 @@ function saveActiveWorkspaceCache() {
   idbSet("ws_cache_" + wsId, payload);
 }
 
-async function switchWorkspace(wsId) {
+async function switchWorkspace(wsId, prefetchedMeta) {
   if (!CLOUD_STATE.db || !wsId) return;
   const seq = ++wsSwitchSeq;
   if (CLOUD_STATE.unsubHistory) {
@@ -6662,7 +6663,7 @@ async function switchWorkspace(wsId) {
   CLOUD_STATE.history = [];
   ACTIVE_WS_CACHE_META = null;
   localStorage.setItem(WS_STORAGE_KEY, wsId);
-  const curWs = CLOUD_STATE.workspaces.find(w => w.id === wsId);
+  const curWs = prefetchedMeta || CLOUD_STATE.workspaces.find(w => w.id === wsId);
   if (curWs && curWs.name) applySchoolNameFromWorkspace(curWs.name);
   renderWorkspaceSelector();
   resetLocalWorkspaceViews();
@@ -6670,18 +6671,31 @@ async function switchWorkspace(wsId) {
   beginCloudSync("⏳ データ読込中...");
   try {
     const wsRef = CLOUD_STATE.db.collection("workspaces").doc(wsId);
-    const [docSnap, localCache, cachedDrawings] = await Promise.all([
-      withCloudTimeout(wsRef.get(), 15000, "データ読込"),
+
+    // 0) Read local IndexedDB cache FIRST (instant 0.05s) while fetching latest meta in parallel
+    const metaPromise = prefetchedMeta
+      ? Promise.resolve(prefetchedMeta)
+      : withCloudTimeout(wsRef.get().then(d => d.exists ? (d.data() || {}) : {}), 15000, "データ読込");
+
+    const [localCache, cachedDrawings] = await Promise.all([
       idbGet("ws_cache_" + wsId),
       idbGet("ws_drawings_" + wsId)
     ]);
     if (seq !== wsSwitchSeq) { endCloudSync(false); return; }
-    const meta = docSnap.exists ? (docSnap.data() || {}) : {};
 
-    // Restore cached drawings immediately so Pop Up links & PDF export work in 0.05s
+    // Restore cached drawings & Excel immediately so user sees data right away (no blank screen wait)
     if (Array.isArray(cachedDrawings) && cachedDrawings.length) {
       if (typeof setDrawingStoreList === "function") setDrawingStoreList(cachedDrawings);
     }
+    let restoredExcelFromCache = false;
+    if (localCache && localCache.excel && Array.isArray(localCache.excel.plays) && localCache.excel.plays.length) {
+      ACTIVE_WS_CACHE_META = { wsId, updatedAt: localCache.updatedAt || 0, excelFileName: localCache.excel.fileName, excelPlays: localCache.excel.plays };
+      processIncomingPlays(localCache.excel.fileName || "クラウドExcelデータ", localCache.excel.plays, true);
+      restoredExcelFromCache = true;
+    }
+
+    const meta = await metaPromise;
+    if (seq !== wsSwitchSeq) { endCloudSync(false); return; }
 
     // 1.5) Subscribe to live drawings from draw.html (+ explicit .get() fallback so Safari never stalls)
     const applyDrawingsSnap = snap => {
@@ -6707,13 +6721,27 @@ async function switchWorkspace(wsId) {
       console.error("History snapshot error:", err);
     });
 
-    const cacheValid = !!(localCache && meta.updatedAt && localCache.updatedAt === meta.updatedAt);
+    // Strict cache validation: never accept a poisoned cache that is missing Excel/FBD/PDF present on cloud
+    const needExcel = !!(meta.excel && meta.excel.chunkCount > 0);
+    const hasCachedExcel = !!(localCache && localCache.excel && Array.isArray(localCache.excel.plays) && localCache.excel.plays.length);
+    const needFbd = Array.isArray(meta.fbdFiles) && meta.fbdFiles.length > 0;
+    const hasCachedFbd = !!(localCache && Array.isArray(localCache.fbds) && localCache.fbds.length === (meta.fbdFiles || []).length);
+    const needPdf = Array.isArray(meta.pdfFiles) && meta.pdfFiles.length > 0;
+    const hasCachedPdf = !!(localCache && Array.isArray(localCache.pdfs) && localCache.pdfs.length === (meta.pdfFiles || []).length);
+    const cacheValid = !!(
+      localCache && meta.updatedAt && localCache.updatedAt === meta.updatedAt &&
+      (!needExcel || hasCachedExcel) &&
+      (!needFbd || hasCachedFbd) &&
+      (!needPdf || hasCachedPdf)
+    );
 
     if (cacheValid) {
-      // Fast path: restore Excel, FBD, and PDF (+ pre-indexed PDF keys) directly from local IndexedDB cache
-      if (localCache.excel && Array.isArray(localCache.excel.plays) && localCache.excel.plays.length) {
-        ACTIVE_WS_CACHE_META = { wsId, updatedAt: meta.updatedAt, excelFileName: localCache.excel.fileName, excelPlays: localCache.excel.plays };
-        processIncomingPlays(localCache.excel.fileName || "クラウドExcelデータ", localCache.excel.plays, true);
+      // Fast path: restore Excel (if not already restored), FBD, and PDF directly from local IndexedDB cache
+      if (hasCachedExcel) {
+        if (!restoredExcelFromCache) {
+          ACTIVE_WS_CACHE_META = { wsId, updatedAt: meta.updatedAt, excelFileName: localCache.excel.fileName, excelPlays: localCache.excel.plays };
+          processIncomingPlays(localCache.excel.fileName || "クラウドExcelデータ", localCache.excel.plays, true);
+        }
       } else {
         ACTIVE_WS_CACHE_META = { wsId, updatedAt: meta.updatedAt, excelFileName: null, excelPlays: null };
         if (typeof renderPracticeHistory === "function") renderPracticeHistory();
@@ -6767,17 +6795,29 @@ async function switchWorkspace(wsId) {
       return;
     }
 
-    // Cloud path: download Excel, all FBDs, and all PDFs in parallel!
-    const excelPromise = (meta.excel && meta.excel.chunkCount > 0)
-      ? readChunkedString(wsRef, "excel", meta.excel.chunkCount)
+    // Cloud path: download Excel, FBDs, and PDFs in parallel, AND render Excel immediately as soon as it arrives!
+    let excelLoadFailed = false;
+    const excelPromise = needExcel
+      ? withCloudTimeout(readChunkedString(wsRef, "excel", meta.excel.chunkCount), 20000, "Excelデータ読込")
           .then(jsonStr => {
+            if (seq !== wsSwitchSeq) return null;
             meta.excel.storedBytes = new Blob([jsonStr]).size;
-            return { fileName: meta.excel.fileName || "クラウドExcelデータ", plays: JSON.parse(jsonStr) };
+            const parsedPlays = JSON.parse(jsonStr);
+            const res = { fileName: meta.excel.fileName || "クラウドExcelデータ", plays: parsedPlays };
+            if (Array.isArray(res.plays) && res.plays.length) {
+              ACTIVE_WS_CACHE_META = { wsId, updatedAt: meta.updatedAt || Date.now(), excelFileName: res.fileName, excelPlays: res.plays };
+              processIncomingPlays(res.fileName, res.plays, true);
+            }
+            return res;
           })
-          .catch(e => { console.error("Cloud Excel restore error:", e); return null; })
+          .catch(e => {
+            console.error("Cloud Excel restore error:", e);
+            excelLoadFailed = true;
+            return null;
+          })
       : Promise.resolve(null);
 
-    const fbdPromise = (Array.isArray(meta.fbdFiles) && meta.fbdFiles.length)
+    const fbdPromise = needFbd
       ? Promise.all(meta.fbdFiles.map(async fmeta => {
           try {
             const b64 = await readChunkedString(wsRef, "fbd_" + fmeta.id, fmeta.chunkCount);
@@ -6790,7 +6830,7 @@ async function switchWorkspace(wsId) {
         })).then(arr => arr.filter(Boolean))
       : Promise.resolve([]);
 
-    const pdfPromise = (Array.isArray(meta.pdfFiles) && meta.pdfFiles.length)
+    const pdfPromise = needPdf
       ? Promise.all(meta.pdfFiles.map(async pmeta => {
           try {
             const b64 = await readChunkedString(wsRef, "pdf_" + pmeta.id, pmeta.chunkCount);
@@ -6814,13 +6854,13 @@ async function switchWorkspace(wsId) {
     const [excelRes, restoredFbds, restoredPdfs] = await Promise.all([excelPromise, fbdPromise, pdfPromise]);
     if (seq !== wsSwitchSeq) { endCloudSync(false); return; }
 
-    if (excelRes && Array.isArray(excelRes.plays) && excelRes.plays.length) {
-      ACTIVE_WS_CACHE_META = { wsId, updatedAt: meta.updatedAt || Date.now(), excelFileName: excelRes.fileName, excelPlays: excelRes.plays };
-      processIncomingPlays(excelRes.fileName, excelRes.plays, true);
-    } else {
+    if (!needExcel) {
+      if (restoredExcelFromCache) resetLocalWorkspaceViews();
       ACTIVE_WS_CACHE_META = { wsId, updatedAt: meta.updatedAt || Date.now(), excelFileName: null, excelPlays: null };
       if (typeof renderPracticeHistory === "function") renderPracticeHistory();
       if (typeof renderPracticeScript === "function") renderPracticeScript();
+    } else if (!excelRes || !Array.isArray(excelRes.plays) || !excelRes.plays.length) {
+      excelLoadFailed = true;
     }
 
     if (restoredFbds.length) {
@@ -6839,9 +6879,11 @@ async function switchWorkspace(wsId) {
       indexAllPdfFiles();
     }
 
-    saveActiveWorkspaceCache();
+    if (!excelLoadFailed) {
+      saveActiveWorkspaceCache();
+    }
     updateLocalWorkspaceMeta(wsId, meta);
-    endCloudSync(false);
+    endCloudSync(excelLoadFailed);
   } catch (err) {
     console.error("Workspace switch error:", err);
     endCloudSync(true);
@@ -7119,6 +7161,7 @@ function initFirebaseCloud() {
     if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
     CLOUD_STATE.auth = firebase.auth();
     CLOUD_STATE.db = firebase.firestore();
+    try { CLOUD_STATE.db.settings({ experimentalAutoDetectLongPolling: true }); } catch (_) {}
     CLOUD_STATE.initialized = true;
     CLOUD_STATE.auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
   } catch (err) {
