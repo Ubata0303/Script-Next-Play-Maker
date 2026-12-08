@@ -2183,7 +2183,6 @@
     <button type="button" id="fbUsageBadge" class="fb-usage-badge" style="display:none;" title="クリックでFirestore容量の内訳を表示">💾 計測中...</button>
     <button type="button" id="fbUserBadge" class="fb-user-badge" style="display:none;" title="ログイン中のアカウント（クリックで表示名を変更）"></button>
     <button type="button" id="fbAuthBtn" class="fb-auth-btn">ログイン</button>
-    <button class="btn-nav-import" id="btnNavSwitchImport">📂 ファイル変更</button>
   </div>
 </nav>
 
@@ -2747,7 +2746,6 @@ document.getElementById("tabReport").onclick = () => {
   else alert("まずはExcelファイルをインポートしてください。");
 };
 document.getElementById("navLogo").onclick = () => showView(RAW_DATA.length ? "report" : "import");
-document.getElementById("btnNavSwitchImport").onclick = () => showView("import");
 document.getElementById("btnSwitchToImportLink").onclick = () => showView("import");
 
 /* ==================== EXCEL IMPORT ==================== */

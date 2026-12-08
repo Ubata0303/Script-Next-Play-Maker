@@ -1912,11 +1912,8 @@
 
     <div class="spacer"></div>
 
-    <button class="btn" id="btnImportFbd" title="PlayMaker Pro (.fbd) ファイルを直接読み込み">📂 FBD読込</button>
     <input type="file" id="fileFbdInput" accept=".fbd,.txt" style="display:none;">
-    <button class="btn" id="btnImportExcel" title="Excel (.xlsx) / CSV プレイリスト読込">📊 Excel読込</button>
     <button class="btn" id="btnProjectIO" title="プロジェクト保存・読込 (JSON)">💾 保存/読込</button>
-    <button class="btn" id="btnExportPng" title="現在のカードをPNG画像で保存">🖼 PNG</button>
     <button class="btn cloud-btn" id="btnCloudModal" title="ログイン・アカウント設定">☁️ ログイン</button>
   </header>
 
@@ -9529,7 +9526,7 @@
     document.getElementById('btnExecutePrint').addEventListener('click', executePrint);
 
     // PNG Export
-    document.getElementById('btnExportPng').addEventListener('click', exportCurrentPng);
+    document.getElementById('btnExportPng')?.addEventListener('click', exportCurrentPng);
 
     // Slideshow
     document.getElementById('btnSlideshow')?.addEventListener('click', openSlideshow);
@@ -9544,7 +9541,7 @@
     });
 
     // FBD Import (Button + Drag & Drop onto Canvas)
-    document.getElementById('btnImportFbd').addEventListener('click', () => {
+    document.getElementById('btnImportFbd')?.addEventListener('click', () => {
       document.getElementById('fileFbdInput').click();
     });
     document.getElementById('fileFbdInput').addEventListener('change', async e => {
@@ -9573,7 +9570,7 @@
     });
 
     // Excel Import Modal (Multi-Sheet & Multi-Block)
-    document.getElementById('btnImportExcel').addEventListener('click', () => {
+    document.getElementById('btnImportExcel')?.addEventListener('click', () => {
       pendingExcelRows = null;
       excelWorkbook = null;
       excelCurrentBlocks = [];
