@@ -5073,12 +5073,14 @@
   }
 
   // Finish Plan A route (drops the unclicked trailing cursor preview and commits all clicked segments!)
-  function finishLineDraft(keepCurrentPoint = false, allowKeepIfEmpty = false) {
+  function finishLineDraft(keepCurrentPoint = false, allowKeepIfEmpty = false, fromFinishBtn = false) {
     if (!lineDraft) return;
     const el = lineDraft.el;
     const minNeeded = lineDraft.isExtend ? lineDraft.origLen + 1 : 2;
     if (!keepCurrentPoint) {
-      if (allowKeepIfEmpty && el.points.length === minNeeded) {
+      if (fromFinishBtn && el.points.length <= minNeeded) {
+        // Never delete a confirmed line when clicking the explicit "✓ 完了" button
+      } else if (allowKeepIfEmpty && el.points.length === minNeeded) {
         const a = el.points[el.points.length - 2];
         const b = el.points[el.points.length - 1];
         if (!a || !b || Math.hypot(b.x - a.x, b.y - a.y) < 14) {
@@ -7202,10 +7204,18 @@
       showToast('最後の1枚は削除できません（全消去を使ってください）');
       return;
     }
-    if (!confirm(`カード ${state.cards[idx].playNum || '#' + (idx + 1)} を削除しますか？`)) return;
+    const target = state.cards[idx];
+    if (!confirm(`カード ${target.playNum || '#' + (idx + 1)} を削除しますか？`)) return;
     state.cards.splice(idx, 1);
     state.currentCardIdx = clamp(state.currentCardIdx, 0, state.cards.length - 1);
     selectedIds.clear();
+    if (activeWsId && fbDb && cloudUser && !activeHistoryId && target && target.id) {
+      wsDrawingsMap.delete(target.id);
+      lastSyncedCardJson.delete(target.id);
+      fbDb.collection('workspaces').doc(activeWsId).collection('drawings').doc(target.id).delete().catch(err => {
+        console.warn('Cloud delete card error:', err);
+      });
+    }
     saveToStorage();
     renderAll();
   }
@@ -9130,7 +9140,7 @@
     });
 
     // Plan A draft HUD buttons
-    document.getElementById('btnFinishPoly').addEventListener('click', () => finishLineDraft());
+    document.getElementById('btnFinishPoly').addEventListener('click', () => finishLineDraft(false, false, true));
     document.getElementById('btnDraftCurveToggle').addEventListener('click', toggleDraftCurveMode);
     document.getElementById('btnDraftUndoPt').addEventListener('click', undoLastDraftPoint);
     document.getElementById('btnCancelPoly').addEventListener('click', cancelLineDraft);
@@ -10300,20 +10310,25 @@
           firstDrawSnapDone = true;
           resolve();
         } else {
+          const remoteChangedIds = new Set();
           snap.docChanges().forEach(chg => {
             const d = chg.doc.data() || {};
             if (chg.type === 'removed') {
               wsDrawingsMap.delete(chg.doc.id);
-              if (!chg.doc.metadata.hasPendingWrites) hasRemoteChange = true;
+              if (!chg.doc.metadata.hasPendingWrites) {
+                hasRemoteChange = true;
+                remoteChangedIds.add(chg.doc.id);
+              }
             } else {
               wsDrawingsMap.set(chg.doc.id, { id: chg.doc.id, ...d });
               if (!chg.doc.metadata.hasPendingWrites && d._clientId !== CLIENT_ID) {
                 hasRemoteChange = true;
+                remoteChangedIds.add(chg.doc.id);
               }
             }
           });
           if (hasRemoteChange && activeWsId === wsId && activeGameName) {
-            applyRemoteDrawingsToActiveGame();
+            applyRemoteDrawingsToActiveGame(remoteChangedIds);
           }
         }
         wsMemoryCache.set(wsId, { updatedAt: wsExcelUpdatedAt, excelPlays: wsExcelPlays, drawings: new Map(wsDrawingsMap) });
@@ -10726,10 +10741,24 @@
     isApplyingRemote = false;
   }
 
-  function applyRemoteDrawingsToActiveGame() {
+  function applyRemoteDrawingsToActiveGame(remoteChangedIds = null) {
     if (!activeWsId || !activeGameName) return;
-    const prevCardId = getCard() ? getCard().id : null;
+    const curCard = getCard();
+    const prevCardId = curCard ? curCard.id : null;
+
+    // Preserve any local cards that have unsynced edits (or the card currently being actively drawn/dragged)
+    const dirtyLocalMap = new Map();
+    state.cards.forEach(c => {
+      const json = JSON.stringify(stripCardForCloud(c));
+      const isDirty = lastSyncedCardJson.has(c.id) && lastSyncedCardJson.get(c.id) !== json;
+      const isActivelyEditing = (c.id === prevCardId) && (!!dragState || !!lineDraft);
+      if (isDirty || isActivelyEditing) {
+        dirtyLocalMap.set(c.id, c);
+      }
+    });
+
     const rebuilt = buildCardsForWorkspaceGame(activeWsName, activeGameName).map(c => {
+      if (dirtyLocalMap.has(c.id)) return dirtyLocalMap.get(c.id);
       if (activeHistoryId && activeHistoryCustomDrawings[c.id]) {
         return { ...deepClone(activeHistoryCustomDrawings[c.id]), id: c.id, _isPlaceholder: false };
       }
@@ -10739,11 +10768,15 @@
     state.cards = rebuilt;
     const nextIdx = prevCardId ? rebuilt.findIndex(c => c.id === prevCardId) : 0;
     state.currentCardIdx = nextIdx >= 0 ? nextIdx : clamp(state.currentCardIdx || 0, 0, rebuilt.length - 1);
-    lastSyncedCardJson.clear();
-    rebuilt.forEach(c => lastSyncedCardJson.set(c.id, JSON.stringify(stripCardForCloud(c))));
+    rebuilt.forEach(c => {
+      if (!dirtyLocalMap.has(c.id)) {
+        lastSyncedCardJson.set(c.id, JSON.stringify(stripCardForCloud(c)));
+      }
+    });
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
     renderDeckList();
-    if (!dragState && !lineDraft) {
+    const curCardTouchedByRemote = !remoteChangedIds || (prevCardId && remoteChangedIds.has(prevCardId) && !dirtyLocalMap.has(prevCardId));
+    if (curCardTouchedByRemote && !dragState && !lineDraft) {
       syncTopbarAndHeader();
       renderCanvas();
       syncInspector();
@@ -10781,7 +10814,7 @@
   function scheduleCloudSync() {
     if (!activeWsId || !activeGameName || !fbDb || !cloudUser || isApplyingRemote) return;
     clearTimeout(cloudSyncTimer);
-    cloudSyncTimer = setTimeout(flushCloudSync, 420);
+    cloudSyncTimer = setTimeout(flushCloudSync, 150);
   }
 
   async function flushCloudSync() {
@@ -10837,7 +10870,7 @@
         const batch = fbDb.batch();
         dirtyCards.slice(i, i + 350).forEach(({ card }) => {
           const clean = stripCardForCloud(card);
-          batch.set(wsRef.collection('drawings').doc(card.id), {
+          const payload = {
             ...clean,
             src: card.src,
             normKey: normalizeDrawingKey(card.src),
@@ -10845,7 +10878,9 @@
             _updatedAt: Date.now(),
             _updatedBy: getCloudUserName(),
             _clientId: CLIENT_ID
-          });
+          };
+          wsDrawingsMap.set(card.id, { id: card.id, ...payload });
+          batch.set(wsRef.collection('drawings').doc(card.id), payload);
         });
         await batch.commit();
       }
