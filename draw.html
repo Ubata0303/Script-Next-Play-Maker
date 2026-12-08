@@ -7068,6 +7068,7 @@
       const nowMs = Date.now();
       activePresences.forEach(p => {
         if (!p || p.id === CLIENT_ID || !p.cardId) return;
+        if ((p.historyId || '') !== (activeHistoryId || '')) return;
         if (nowMs - (p.lastSeen || 0) >= 75000) return;
         const name = p.userName || 'メンバー';
         if (!editorsByCardId.has(p.cardId)) editorsByCardId.set(p.cardId, []);
@@ -10087,7 +10088,11 @@
     if (gameBtn) {
       if (cloudUser && activeRoomId) {
         const now = Date.now();
-        const onlineCnt = Math.max(1, activePresences.filter(p => now - (p.lastSeen || 0) < 60000).length);
+        const onlineCnt = Math.max(1, activePresences.filter(p =>
+          now - (p.lastSeen || 0) < 60000 &&
+          (p.historyId || '') === (activeHistoryId || '') &&
+          (activeHistoryId ? true : (!p.game || p.game === activeGameName))
+        ).length);
         const histLabel = activeHistoryEntry
           ? (activeHistoryEntry.memo ? `${activeHistoryEntry.date || ''} ${activeHistoryEntry.memo}`.trim() : (activeHistoryEntry.date || activeWsName || 'スクリプト'))
           : (activeWsName ? `${activeWsName} / ${activeGameName}` : activeRoomName);
@@ -10522,7 +10527,7 @@
     const nowMs = Date.now();
     const editorsByGame = new Map();
     (presList || []).forEach(p => {
-      if (!p || p.id === CLIENT_ID || !p.game) return;
+      if (!p || p.id === CLIENT_ID || !p.game || p.historyId) return;
       if (nowMs - (p.lastSeen || 0) >= 75000) return;
       const name = p.userName || 'メンバー';
       if (!editorsByGame.has(p.game)) editorsByGame.set(p.game, []);
@@ -11504,7 +11509,8 @@
     const card = getCard();
     fbDb.collection('workspaces').doc(activeWsId).collection('presence').doc(CLIENT_ID).set({
       userName: getCloudUserName(),
-      game: activeGameName || '',
+      game: activeHistoryId ? '' : (activeGameName || ''),
+      historyId: activeHistoryId || '',
       cardId: card ? card.id : '',
       playNum: card ? (card.playNum || '') : '',
       lastSeen: Date.now()
@@ -11521,7 +11527,12 @@
       return;
     }
     const now = Date.now();
-    const others = activePresences.filter(p => p.id !== CLIENT_ID && p.cardId === card.id && now - (p.lastSeen || 0) < 75000);
+    const others = activePresences.filter(p =>
+      p.id !== CLIENT_ID &&
+      p.cardId === card.id &&
+      (p.historyId || '') === (activeHistoryId || '') &&
+      now - (p.lastSeen || 0) < 75000
+    );
     if (!others.length) {
       pill.classList.remove('visible');
       return;
