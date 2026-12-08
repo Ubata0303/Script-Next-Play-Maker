@@ -1873,9 +1873,9 @@
 </style>
 <style id="dynamicPageStyle">@page { size: A4 landscape; margin: 7mm; }</style>
 <!-- Firebase SDK v10 (compat) for Real-time Team Collaboration -->
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
 </head>
 <body>
 
@@ -10003,6 +10003,7 @@
       if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
       fbAuth = firebase.auth();
       fbDb = firebase.firestore();
+      fbAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
       fbAuth.onAuthStateChanged(user => {
         cloudUser = user || null;
         renderCloudModalState();
