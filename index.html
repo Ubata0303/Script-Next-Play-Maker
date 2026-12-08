@@ -5693,6 +5693,7 @@ function renderPracticeHistory() {
                 <span style="font-size:12.5px;color:#475569;font-weight:600;">${total}プレー ・ ラン ${rPct}% (${e.runCount || 0}) / パス ${100 - rPct}% (${e.passCount || 0})</span>
               </div>
               <div style="display:flex;gap:6px;align-items:center;" onclick="event.stopPropagation();">
+                <button type="button" class="sc-btn-ghost" style="padding:4px 10px;font-size:12px;color:#047857;border-color:#6EE7B7;background:#ECFDF5;" onclick="pbOpenHistoryDraw('${escapeJs(e.id)}')" title="このスクリプトで抽出したプレーだけの作図編集画面を開く（元データは変わりません）">🎨 絵を編集 ↗</button>
                 <button type="button" class="sc-btn-ghost" style="padding:4px 10px;font-size:12px;color:#1D4ED8;border-color:#93C5FD;background:#EFF6FF;" onclick="pbEditHistory('${escapeJs(e.id)}')">✏️ 編集</button>
                 <button type="button" class="sc-btn-primary" style="background:#047857;padding:4px 10px;font-size:12px;" onclick="pbCopyHistoryExcel('${escapeJs(e.id)}', this)">📋 Excel貼付</button>
                 <button type="button" class="sc-btn-primary" style="background:#2563EB;padding:4px 10px;font-size:12px;" onclick="pbDownloadHistoryPdf('${escapeJs(e.id)}', this)">📑 PDF</button>
@@ -8376,6 +8377,14 @@ function buildDrawEditUrl(srcText, card, histId = "") {
   if (histId) params.set("histId", histId);
   return `draw.html?${params.toString()}`;
 }
+
+window.pbOpenHistoryDraw = function(histId) {
+  if (!histId) return;
+  const params = new URLSearchParams();
+  if (typeof CLOUD_STATE !== "undefined" && CLOUD_STATE.wsId) params.set("ws", CLOUD_STATE.wsId);
+  params.set("histId", histId);
+  window.open(`draw.html?${params.toString()}`, "_blank");
+};
 
 function renderScoutDrawingSvg(card, titleOverride = "") {
   const SVG_NS = "http://www.w3.org/2000/svg";

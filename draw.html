@@ -7084,10 +7084,13 @@
 
       const item = document.createElement('div');
       item.className = 'card-item' + (idx === state.currentCardIdx ? ' active' : '');
-      const rawFullLine = (c.titleLine && c.titleLine.trim())
-        ? c.titleLine.trim()
-        : ([c.playNum || ('#' + (idx + 1)), c.situation, c.offenseCall, c.defenseCall].filter(Boolean).join(' / ') || `#${idx + 1} (未入力)`);
-      const fullLine = normalizeTitleLinePersonnel(rawFullLine);
+      const rawFullLine = (c._deckLabel && c._deckLabel.trim())
+        ? c._deckLabel.trim()
+        : ((c.titleLine && c.titleLine.trim())
+          ? c.titleLine.trim()
+          : ([c.playNum || ('#' + (idx + 1)), c.situation, c.offenseCall, c.defenseCall].filter(Boolean).join(' / ') || `#${idx + 1} (未入力)`));
+      const fullLine = (c._deckLabel && c._deckLabel.trim()) ? rawFullLine : normalizeTitleLinePersonnel(rawFullLine);
+      const customDot = c._isCustomEdited ? '<span title="このスクリプト専用で編集済（元データには反映されません）" style="font-size:10px;flex-shrink:0;">📝</span>' : '';
       const warnDot = unrev ? '<span title="未確認（OF/DF未一致）" style="font-size:10px;flex-shrink:0;">⚠️</span>' : '';
       const editors = editorsByCardId.get(c.id);
       const editorBadge = (editors && editors.length)
@@ -7098,7 +7101,7 @@
       item.dataset.cardIdx = String(idx);
       item.innerHTML = `
         <div class="card-meta">
-          ${warnDot}
+          ${customDot}${warnDot}
           <div class="card-title-line" title="${escHtml(fullLine)}">${escHtml(fullLine)}</div>
           ${editorBadge}
         </div>
@@ -9869,6 +9872,7 @@
   let activeRoomId = null;     // alias truthy flag when synced (wsId + '::' + gameName)
   let activeRoomName = '';     // display name for topbar / gallery
   let activeHistoryId = '';    // When non-empty, edits save ONLY to this saved script history's customDrawings
+  let activeHistoryEntry = null;
   let activeHistoryCustomDrawings = {};
   let unsubHistoryDoc = null;
 
@@ -9953,6 +9957,8 @@
     delete clean._updatedAt;
     delete clean._updatedBy;
     delete clean._isPlaceholder;
+    delete clean._deckLabel;
+    delete clean._isCustomEdited;
     return clean;
   }
 
@@ -10048,7 +10054,10 @@
       if (cloudUser && activeRoomId) {
         const now = Date.now();
         const onlineCnt = Math.max(1, activePresences.filter(p => now - (p.lastSeen || 0) < 60000).length);
-        const label = activeWsName ? `${activeWsName} / ${activeGameName}` : activeRoomName;
+        const histLabel = activeHistoryEntry
+          ? (activeHistoryEntry.memo ? `${activeHistoryEntry.date || ''} ${activeHistoryEntry.memo}`.trim() : (activeHistoryEntry.date || activeWsName || 'スクリプト'))
+          : (activeWsName ? `${activeWsName} / ${activeGameName}` : activeRoomName);
+        const label = activeHistoryId ? histLabel : (activeWsName ? `${activeWsName} / ${activeGameName}` : activeRoomName);
         const shortName = label.length > 20 ? label.slice(0, 19) + '…' : label;
         gameBtn.classList.remove('primary');
         gameBtn.classList.add('connected');
@@ -10137,13 +10146,15 @@
       const targetWs = workspacesCache.find(w => w.id === savedWs) || workspacesCache[0];
       if (targetWs) {
         await selectWorkspaceInModal(targetWs.id);
-        if (urlP.game || urlP.src) {
+        if (urlP.histId || urlP.game || urlP.src) {
           let gName = urlP.game;
           if (!gName && urlP.src) {
             gName = urlP.src.replace(/\s*#\s*\d+.*$/, '').trim();
           }
-          if (gName) {
-            await openWorkspaceGame(targetWs.id, targetWs.name || targetWs.id, gName, urlP.src, urlP.docId, urlP.histId);
+          if (urlP.histId) {
+            await openWorkspaceGame(targetWs.id, targetWs.name || targetWs.id, gName || '__script__', urlP.src, urlP.docId, urlP.histId);
+          } else if (gName) {
+            await openWorkspaceGame(targetWs.id, targetWs.name || targetWs.id, gName, urlP.src, urlP.docId, '');
           }
         } else {
           const lastGame = localStorage.getItem(CLOUD_GAME_KEY);
@@ -10268,6 +10279,7 @@
     if (unsubWsDoc) { unsubWsDoc(); unsubWsDoc = null; }
     if (unsubHistoryDoc) { unsubHistoryDoc(); unsubHistoryDoc = null; }
     activeHistoryId = '';
+    activeHistoryEntry = null;
     activeHistoryCustomDrawings = {};
     if (unsubDrawingsCol) { unsubDrawingsCol(); unsubDrawingsCol = null; }
     if (unsubModalPresence) { unsubModalPresence(); unsubModalPresence = null; }
@@ -10678,6 +10690,160 @@
     return cards;
   }
 
+  function buildCardsForScriptHistory(wsName, histEntry) {
+    const rows = (histEntry && Array.isArray(histEntry.rows)) ? histEntry.rows : [];
+    if (!rows.length) return [];
+
+    // 1. Group ALL workspace drawings across all games by normalized src key
+    const drawingsByNorm = new Map();
+    wsDrawingsMap.forEach((d, docId) => {
+      if (!d || !Array.isArray(d.elements)) return;
+      const item = { ...d, id: docId };
+      const nk = normalizeDrawingKey(item.src || `${item.game || ''} ${item.playNum || ''}`);
+      if (nk) {
+        if (!drawingsByNorm.has(nk)) drawingsByNorm.set(nk, []);
+        drawingsByNorm.get(nk).push(item);
+      }
+    });
+    drawingsByNorm.forEach(arr => {
+      arr.sort((a, b) => (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1) || String(a.id).localeCompare(String(b.id)));
+    });
+
+    // 2. Index Excel plays across all games by normalized src key
+    const excelByNorm = new Map();
+    wsExcelPlays.forEach((row, idx) => {
+      const g = String(row.game || row.opp_team || '').trim();
+      const pn = '#' + String(row.play || (idx + 1)).replace(/^#*/, '');
+      const src = row.src || `${g} ${pn}`;
+      const nk = normalizeDrawingKey(src);
+      if (nk && !excelByNorm.has(nk)) excelByNorm.set(nk, row);
+    });
+
+    const cards = [];
+    rows.forEach((r, idx) => {
+      const scriptNo = r.no || (idx + 1);
+      const srcKey = String(r.src || String(r.formatted || '').split('/')[0] || '').trim();
+      const nk = normalizeDrawingKey(srcKey);
+      const gameName = String(srcKey).replace(/\s*#\s*\d+.*$/, '').trim() || activeGameName || '';
+      const playNumMatch = String(srcKey).match(/#\s*\d+/);
+      const playNumStr = playNumMatch ? playNumMatch[0].replace(/\s+/g, '') : `#${scriptNo}`;
+      const excelRow = nk ? excelByNorm.get(nk) : null;
+      const savedList = nk ? (drawingsByNorm.get(nk) || []) : [];
+
+      const detailParts = [
+        r.personnel ? String(r.personnel).trim() : '',
+        r.formation ? String(r.formation).trim() : '',
+        r.play ? String(r.play).trim() : ''
+      ].filter(Boolean).join(' / ');
+      const baseDeckLabel = `#${scriptNo} (${srcKey || playNumStr})${detailParts ? ' ' + detailParts : ''}`;
+      const freshTitle = excelRow
+        ? buildExcelTitleLine(wsName, excelRow)
+        : (r.formatted ? String(r.formatted).trim() : (srcKey || `#${scriptNo}`));
+      const hStr = String((excelRow && excelRow.hash) || r.hash || '').trim().toUpperCase();
+      const excelHash = hStr.includes('L') ? 'L' : (hStr.includes('R') ? 'R' : 'M');
+      const autoRz = excelRow ? inferRedZoneFromYardLn(excelRow.yard_ln) : false;
+
+      if (savedList.length > 0) {
+        const totalPages = savedList.length;
+        savedList.forEach((saved, sIdx) => {
+          const pIdx = Number(saved.pageIdx) || (sIdx + 1);
+          const pageSuffixTitle = totalPages > 1 ? ` (${pIdx}/${totalPages})` : '';
+          const pageSuffixDeck = totalPages > 1 ? ` ${pIdx}/${totalPages}` : '';
+          const customOverride = activeHistoryCustomDrawings && activeHistoryCustomDrawings[saved.id];
+          if (customOverride) {
+            cards.push({
+              ...deepClone(customOverride),
+              id: saved.id,
+              src: srcKey || saved.src || '',
+              game: gameName || saved.game || '',
+              playNum: playNumStr,
+              pageIdx: pIdx,
+              _deckLabel: baseDeckLabel + pageSuffixDeck,
+              _isCustomEdited: true,
+              _isPlaceholder: false
+            });
+          } else {
+            cards.push({
+              id: saved.id,
+              src: srcKey || saved.src || '',
+              game: gameName || saved.game || '',
+              playNum: playNumStr,
+              pageIdx: pIdx,
+              titleLine: freshTitle + pageSuffixTitle,
+              situation: (excelRow && excelRow.dn != null) ? `${excelRow.dn}-${excelRow.dist ?? '?'}` : (r.situation || ''),
+              offenseCall: String((excelRow && excelRow.off_play) || r.play || ''),
+              defenseCall: '',
+              memo: saved.memo || '',
+              noteBoxLeft: saved.noteBoxLeft || null,
+              noteBoxRight: saved.noteBoxRight || null,
+              hash: saved.hash || excelHash,
+              offenseDir: saved.offenseDir || 'up',
+              fieldMode: saved.fieldMode || (autoRz ? 'redzone' : 'normal'),
+              yardLine: Number(excelRow && excelRow.yard_ln) || saved.yardLine || 20,
+              theme: 'bw',
+              elements: deepClone(saved.elements),
+              _deckLabel: baseDeckLabel + pageSuffixDeck,
+              _isCustomEdited: false,
+              _isPlaceholder: false
+            });
+          }
+        });
+      } else {
+        const docId = makeDrawingDocId(srcKey || `${gameName || 'script'} #${scriptNo}`, 1);
+        const customOverride = activeHistoryCustomDrawings && activeHistoryCustomDrawings[docId];
+        if (customOverride) {
+          cards.push({
+            ...deepClone(customOverride),
+            id: docId,
+            src: srcKey || customOverride.src || '',
+            game: gameName || customOverride.game || '',
+            playNum: playNumStr,
+            pageIdx: 1,
+            _deckLabel: baseDeckLabel,
+            _isCustomEdited: true,
+            _isPlaceholder: false
+          });
+        } else {
+          cards.push({
+            id: docId,
+            src: srcKey || `${gameName || 'script'} #${scriptNo}`,
+            game: gameName,
+            playNum: playNumStr,
+            pageIdx: 1,
+            titleLine: freshTitle,
+            situation: (excelRow && excelRow.dn != null) ? `${excelRow.dn}-${excelRow.dist ?? '?'}` : (r.situation || ''),
+            offenseCall: String((excelRow && excelRow.off_play) || r.play || ''),
+            defenseCall: '',
+            memo: '',
+            hash: excelHash,
+            offenseDir: 'up',
+            fieldMode: autoRz ? 'redzone' : 'normal',
+            yardLine: Number(excelRow && excelRow.yard_ln) || 20,
+            theme: 'bw',
+            elements: buildPdfStarterElements(),
+            _deckLabel: baseDeckLabel,
+            _isCustomEdited: false,
+            _isPlaceholder: true
+          });
+        }
+      }
+    });
+
+    return cards;
+  }
+
+  function buildActiveCards() {
+    if (activeHistoryId && activeHistoryEntry && Array.isArray(activeHistoryEntry.rows) && activeHistoryEntry.rows.length) {
+      return buildCardsForScriptHistory(activeWsName, activeHistoryEntry);
+    }
+    return buildCardsForWorkspaceGame(activeWsName, activeGameName).map(c => {
+      if (activeHistoryId && activeHistoryCustomDrawings[c.id]) {
+        return { ...deepClone(activeHistoryCustomDrawings[c.id]), id: c.id, _isCustomEdited: true, _isPlaceholder: false };
+      }
+      return c;
+    });
+  }
+
   async function openWorkspaceGame(wsId, wsName, gameName, focusSrc = '', focusDocId = '', histId = '') {
     if (!fbDb || !cloudUser) return;
     if (activeWsId !== wsId) {
@@ -10689,22 +10855,29 @@
 
     activeWsId = wsId;
     activeWsName = wsName || wsId;
-    activeGameName = gameName;
-    activeRoomId = `${wsId}::${gameName}`;
-    activeRoomName = `${activeWsName} / ${gameName}`;
+    activeGameName = gameName || '__script__';
+    activeRoomId = histId ? `${wsId}::hist::${histId}` : `${wsId}::${activeGameName}`;
+    activeRoomName = `${activeWsName} / ${activeGameName}`;
     selectedWsId = wsId;
     activeHistoryId = histId || '';
+    activeHistoryEntry = null;
     activeHistoryCustomDrawings = {};
 
     localStorage.setItem(CLOUD_WS_KEY, wsId);
-    localStorage.setItem(CLOUD_GAME_KEY, gameName);
+    if (!activeHistoryId && activeGameName !== '__script__') {
+      localStorage.setItem(CLOUD_GAME_KEY, activeGameName);
+    }
 
     const wsRef = fbDb.collection('workspaces').doc(wsId);
     if (activeHistoryId) {
       try {
         const hSnap = await wsRef.collection('history').doc(activeHistoryId).get();
-        if (hSnap.exists && hSnap.data() && hSnap.data().customDrawings) {
-          activeHistoryCustomDrawings = deepClone(hSnap.data().customDrawings);
+        if (hSnap.exists && hSnap.data()) {
+          const hData = hSnap.data();
+          activeHistoryEntry = { id: activeHistoryId, ...deepClone(hData) };
+          if (hData.customDrawings) {
+            activeHistoryCustomDrawings = deepClone(hData.customDrawings);
+          }
         }
       } catch (e) {
         console.warn('History customDrawings fetch error:', e);
@@ -10712,6 +10885,7 @@
       unsubHistoryDoc = wsRef.collection('history').doc(activeHistoryId).onSnapshot(snap => {
         if (!snap.exists || !activeHistoryId) return;
         const data = snap.data() || {};
+        activeHistoryEntry = { id: activeHistoryId, ...deepClone(data) };
         if (data._customClientId === CLIENT_ID) return;
         const nextMap = data.customDrawings || {};
         activeHistoryCustomDrawings = deepClone(nextMap);
@@ -10719,12 +10893,7 @@
       }, () => {});
     }
 
-    const cards = buildCardsForWorkspaceGame(activeWsName, gameName).map(c => {
-      if (activeHistoryId && activeHistoryCustomDrawings[c.id]) {
-        return { ...deepClone(activeHistoryCustomDrawings[c.id]), id: c.id, _isPlaceholder: false };
-      }
-      return c;
-    });
+    const cards = buildActiveCards();
     isApplyingRemote = true;
     state.cards = cards;
     let targetIdx = 0;
@@ -10761,21 +10930,16 @@
     updateCloudButtonUI();
     renderCloudModalState();
     if (activeHistoryId) {
-      showToast('📝 スクリプト専用編集で開きました（元の絵には反映されません）');
+      showToast(`📝 スクリプト専用編集（${cards.length}枚）で開きました（元の絵には反映されません）`);
     } else {
       showToast(`「${activeWsName} / ${gameName}」（${cards.length}プレー）を開きました`);
     }
   }
 
   function refreshTitlesFromLatestExcel() {
-    if (!activeWsId || !activeGameName) return;
+    if (!activeWsId || (!activeGameName && !activeHistoryId)) return;
     const prevCardId = getCard() ? getCard().id : null;
-    const rebuilt = buildCardsForWorkspaceGame(activeWsName, activeGameName).map(c => {
-      if (activeHistoryId && activeHistoryCustomDrawings[c.id]) {
-        return { ...deepClone(activeHistoryCustomDrawings[c.id]), id: c.id, _isPlaceholder: false };
-      }
-      return c;
-    });
+    const rebuilt = buildActiveCards();
     isApplyingRemote = true;
     state.cards = rebuilt;
     const nextIdx = prevCardId ? rebuilt.findIndex(c => c.id === prevCardId) : 0;
@@ -10793,7 +10957,7 @@
   }
 
   function applyRemoteDrawingsToActiveGame(remoteChangedIds = null) {
-    if (!activeWsId || !activeGameName) return;
+    if (!activeWsId || (!activeGameName && !activeHistoryId)) return;
     const curCard = getCard();
     const prevCardId = curCard ? curCard.id : null;
 
@@ -10808,11 +10972,8 @@
       }
     });
 
-    const rebuilt = buildCardsForWorkspaceGame(activeWsName, activeGameName).map(c => {
+    const rebuilt = buildActiveCards().map(c => {
       if (dirtyLocalMap.has(c.id)) return dirtyLocalMap.get(c.id);
-      if (activeHistoryId && activeHistoryCustomDrawings[c.id]) {
-        return { ...deepClone(activeHistoryCustomDrawings[c.id]), id: c.id, _isPlaceholder: false };
-      }
       return c;
     });
     isApplyingRemote = true;
@@ -10843,6 +11004,7 @@
     if (unsubWsDoc) { unsubWsDoc(); unsubWsDoc = null; }
     if (unsubHistoryDoc) { unsubHistoryDoc(); unsubHistoryDoc = null; }
     activeHistoryId = '';
+    activeHistoryEntry = null;
     activeHistoryCustomDrawings = {};
     if (unsubDrawingsCol) { unsubDrawingsCol(); unsubDrawingsCol = null; }
     if (unsubPresenceCol) { unsubPresenceCol(); unsubPresenceCol = null; }
@@ -10874,14 +11036,16 @@
     const dirtyCards = [];
 
     state.cards.forEach((c, idx) => {
-      if (!c.game) c.game = activeGameName;
+      if (!c.game && activeGameName && activeGameName !== '__script__') c.game = activeGameName;
       if (!c.src) c.src = getCardDrawingKey(c);
       const pIdx = Number(c.pageIdx) || 1;
       const docId = makeDrawingDocId(c.src, pIdx);
-      if (c.id !== docId) {
+      if (!activeHistoryId && c.id !== docId) {
         const oldJson = lastSyncedCardJson.get(c.id);
         c.id = docId;
         if (oldJson) lastSyncedCardJson.set(docId, oldJson);
+      } else if (!c.id) {
+        c.id = docId;
       }
       const json = JSON.stringify(stripCardForCloud(c));
       if (lastSyncedCardJson.get(c.id) !== json) {
@@ -10901,19 +11065,21 @@
             ...clean,
             src: card.src,
             normKey: normalizeDrawingKey(card.src),
-            game: card.game || activeGameName,
+            game: card.game || (activeGameName !== '__script__' ? activeGameName : ''),
             _updatedAt: Date.now(),
             _updatedBy: getCloudUserName(),
             _clientId: CLIENT_ID
           };
           customPayload[card.id] = item;
           activeHistoryCustomDrawings[card.id] = deepClone(item);
+          card._isCustomEdited = true;
         });
         await wsRef.collection('history').doc(activeHistoryId).set({
           _customClientId: CLIENT_ID,
           customDrawings: customPayload
         }, { merge: true });
         dirtyCards.forEach(({ card, json }) => lastSyncedCardJson.set(card.id, json));
+        renderDeckList();
         return;
       }
 
