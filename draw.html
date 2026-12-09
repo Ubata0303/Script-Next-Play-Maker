@@ -7306,7 +7306,7 @@
     state.currentCardIdx = clamp(state.currentCardIdx, 0, state.cards.length - 1);
     selectedIds.clear();
     if (deletedSrc) refreshSiblingPageSuffixes(deletedSrc);
-    if (activeWsId && fbDb && cloudUser && !activeHistoryId && target && target.id) {
+    if (activeWsId && fbDb && cloudUser && !activeHistoryId && !URL_LOCKED_HIST_ID && target && target.id) {
       wsDrawingsMap.delete(target.id);
       lastSyncedCardJson.delete(target.id);
       fbDb.collection('workspaces').doc(activeWsId).collection('drawings').doc(target.id).delete().catch(err => {
@@ -9985,6 +9985,12 @@
   let activeRoomId = null;     // alias truthy flag when synced (wsId + '::' + gameName)
   let activeRoomName = '';     // display name for topbar / gallery
   let activeHistoryId = '';    // When non-empty, edits save ONLY to this saved script history's customDrawings
+  const URL_LOCKED_HIST_ID = (() => {
+    try {
+      const p = new URLSearchParams(window.location.search || '');
+      return (p.get('histId') || '').trim();
+    } catch { return ''; }
+  })();
   let activeHistoryEntry = null;
   let activeHistoryCustomDrawings = {};
   let unsubHistoryDoc = null;
@@ -11029,6 +11035,10 @@
   }
 
   async function openWorkspaceGame(wsId, wsName, gameName, focusSrc = '', focusDocId = '', histId = '') {
+    if (URL_LOCKED_HIST_ID && !histId) {
+      alert('このタブは「スクリプト専用編集」モードのため、原本の試合には切り替えられません。\n原本を編集する場合は「← Scout Workflow」から「5. プレー作図」を開いてください。');
+      return;
+    }
     if (!fbDb || !cloudUser) { setDeepLinkLoadingOverlay(false); return; }
     const wsRef = fbDb.collection('workspaces').doc(wsId);
     const histFetchPromise = histId
@@ -11242,7 +11252,8 @@
     if (!dirtyCards.length) return;
 
     try {
-      if (activeHistoryId) {
+      const effectiveHistId = activeHistoryId || URL_LOCKED_HIST_ID;
+      if (effectiveHistId) {
         const customPayload = {};
         dirtyCards.forEach(({ card }) => {
           const clean = stripCardForCloud(card);
@@ -11259,12 +11270,17 @@
           activeHistoryCustomDrawings[card.id] = deepClone(item);
           card._isCustomEdited = true;
         });
-        await wsRef.collection('history').doc(activeHistoryId).set({
+        await wsRef.collection('history').doc(effectiveHistId).set({
           _customClientId: CLIENT_ID,
           customDrawings: customPayload
         }, { merge: true });
         dirtyCards.forEach(({ card, json }) => lastSyncedCardJson.set(card.id, json));
         renderDeckList();
+        return;
+      }
+      // Hard safety guard: physically impossible for a script-mode tab to write to master drawings
+      if (URL_LOCKED_HIST_ID) {
+        console.warn('Blocked write to master drawings in script-mode tab');
         return;
       }
 
@@ -11316,6 +11332,7 @@
   }
 
   async function createCloudRoomFromCurrentDeck(gameName) {
+    if (URL_LOCKED_HIST_ID) { showToast('スクリプト専用タブでは原本の操作はできません'); return; }
     if (!fbDb || !cloudUser || !selectedWsId) {
       alert('左側から対戦校を選択してください');
       return;
@@ -11356,6 +11373,7 @@
   }
 
   async function createBlankCloudRoom(gameName) {
+    if (URL_LOCKED_HIST_ID) { showToast('スクリプト専用タブでは原本の操作はできません'); return; }
     if (!fbDb || !cloudUser || !selectedWsId) {
       alert('左側から対戦校を選択してください');
       return;
@@ -11388,6 +11406,7 @@
   let pendingSingleFbdTarget = null;
 
   async function importFbdToSpecificGame(file, target) {
+    if (URL_LOCKED_HIST_ID) { showToast('スクリプト専用タブでは原本の操作はできません'); return; }
     if (!fbDb || !cloudUser || !target || !target.wsId || !target.gameName) return;
     const { wsId, wsName, gameName } = target;
     const wsRef = fbDb.collection('workspaces').doc(wsId);
@@ -11440,6 +11459,7 @@
   }
 
   async function importFbdFilesToCloud(fileList) {
+    if (URL_LOCKED_HIST_ID) { showToast('スクリプト専用タブでは原本の操作はできません'); return; }
     if (!fbDb || !cloudUser || !selectedWsId) {
       alert('先にログインして対戦校を選択してください');
       return;
@@ -11594,6 +11614,7 @@
   }
 
   async function deleteGameDrawings(wsId, gameName) {
+    if (URL_LOCKED_HIST_ID) { showToast('スクリプト専用タブでは原本の操作はできません'); return; }
     if (!fbDb || !cloudUser) return;
     try {
       const wsRef = fbDb.collection('workspaces').doc(wsId);

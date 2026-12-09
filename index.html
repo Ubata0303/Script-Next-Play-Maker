@@ -6416,13 +6416,16 @@ window.openPdfModal = async function(srcText, histId = null, opts = null) {
         const resetBtnHtml = isCustom
           ? `<button type="button" onclick="pbResetHistoryDrawing('${escapeJs(histId)}', '${escapeJs(lc.id)}', '${escapeJs(srcText)}')" style="background:#FFF1F2;color:#BE123C;border:1px solid #FECDD3;padding:3px 9px;border-radius:6px;font-size:11.5px;font-weight:700;cursor:pointer;">↩ 元の絵に戻す</button>`
           : "";
+        const editBtnHtml = histEntry
+          ? `<a href="${escapeHtml(editUrl)}" target="_blank" style="background:#2563EB;color:#fff;text-decoration:none;padding:3px 10px;border-radius:6px;font-size:12px;font-weight:700;">✏️ このスクリプト専用で編集 ↗</a>`
+          : `<a href="${escapeHtml(editUrl)}" target="_blank" onclick="return confirm('⚠️ ここは【原本（マスター図面）】の編集画面です。\\n書き換えると元データが直接変更されます。\\n\\n※スクリプト専用で編集したい場合は、「4. 練習用スクリプト」の下にある【保存済みスクリプト】から開いてください。\\n\\n原本を編集しますか？');" style="background:#FFFBEB;color:#B45309;border:1px solid #FCD34D;text-decoration:none;padding:3px 10px;border-radius:6px;font-size:12px;font-weight:700;">⚠️ 原本を編集 ↗</a>`;
         return `
           <div class="pdf-page-card">
             <div class="pdf-page-label">
-              <span>${isCustom ? "📝 専用編集済" : "🎨"} ${liveCards.length > 1 ? `${idx + 1} / ${liveCards.length}` : (histEntry ? "スクリプト専用編集" : "プレー作図（最新）")}</span>
+              <span>${isCustom ? "📝 専用編集済" : "🎨"} ${liveCards.length > 1 ? `${idx + 1} / ${liveCards.length}` : (histEntry ? "スクリプト専用編集" : "原本（マスター図面）")}</span>
               <div style="display:flex;align-items:center;gap:6px;">
                 ${resetBtnHtml}
-                <a href="${escapeHtml(editUrl)}" target="_blank" style="background:#2563EB;color:#fff;text-decoration:none;padding:3px 10px;border-radius:6px;font-size:12px;font-weight:700;">✏️ ${histEntry ? "このスクリプト専用で編集" : "この絵を編集"} ↗</a>
+                ${editBtnHtml}
               </div>
             </div>
             <div class="pdf-page-canvas-wrap" id="liveDrawSvgWrap_${idx}" style="background:#fff;padding:8px;"></div>
