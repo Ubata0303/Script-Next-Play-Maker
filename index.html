@@ -12,6 +12,7 @@
   <script defer src="xlsx.full.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js';document.head.appendChild(s);"></script>
   <!-- Optional Export/PDF CDNs (async so slow CDNs never block app startup or Firebase) -->
   <script async src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+  <script async src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
   <script async src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" onload="if(typeof pdfjsLib!=='undefined'){pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';if(typeof PDF_STORE!=='undefined'&&Array.isArray(PDF_STORE.files)){PDF_STORE.files.forEach(function(e){if(e&&e.error==='PDF.js未読込'&&typeof indexPdfFile==='function')indexPdfFile(e);});}}"></script>
   <script async src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
   <script defer src="scouting-extra.js"></script>
@@ -5878,7 +5879,7 @@ function renderPracticeHistory() {
                     const pdfPages = typeof matchPdfPages === "function" ? matchPdfPages(srcKey) : [];
                     const customBadge = hasCustom ? `<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#DBEAFE;color:#1D4ED8;font-size:10.5px;font-weight:700;vertical-align:middle;">📝 編集済</span>` : "";
                     const formattedCell = (hasDraw || pdfPages.length > 0)
-                      ? `<button type="button" class="pb-src-link" style="font-size:12px;" onclick="openPdfModal('${escapeJs(srcKey)}', '${escapeJs(e.id)}')" title="${hasDraw ? "クリックしてこのスクリプト専用の絵を表示・編集（元の絵には影響しません）" : `クリックしてプレー図を表示（${pdfPages.length}ページ）`}">${escapeHtml(r.formatted)}</button>${customBadge}`
+                      ? `<button type="button" class="pb-src-link" style="font-size:12px;" onclick="openPdfModal('${escapeJs(srcKey)}', '${escapeJs(e.id)}', { rowIdx: ${ri} })" title="${hasDraw ? "クリックしてこのスクリプト専用の絵を表示・編集（元の絵には影響しません）" : `クリックしてプレー図を表示（${pdfPages.length}ページ）`}">${escapeHtml(r.formatted)}</button>${customBadge}`
                       : `${escapeHtml(r.formatted)}`;
                     return `
                     <tr class="pb-hist-row" data-hist-id="${escapeHtml(e.id)}" data-row-idx="${ri}">
@@ -6183,10 +6184,9 @@ async function downloadPdfFromRows(rows, fileName, btn = null, historyEntry = nu
       if (liveCards.length) {
         for (let ci = 0; ci < liveCards.length; ci++) {
           const liveCard = liveCards[ci];
-          const suffix = liveCards.length > 1 ? ` (${Number(liveCard.pageIdx) || (ci + 1)}/${liveCards.length})` : "";
-          const freshTitle = (typeof buildFreshDrawingTitle === "function"
-            ? buildFreshDrawingTitle(srcKey, liveCard)
-            : (liveCard.titleLine || srcKey)) + suffix;
+          const isCustom = !!(historyEntry && historyEntry.customDrawings && historyEntry.customDrawings[liveCard.id]);
+          const pNum = Number(liveCard.pageIdx) || (ci + 1);
+          const freshTitle = resolveCardDisplayTitle(srcKey, liveCard, pNum, liveCards.length, isCustom);
           const pngBytes = await renderDrawingCardToPngBytes(liveCard, freshTitle);
           const pngImage = await outDoc.embedPng(pngBytes);
           const page = outDoc.addPage([841.89, 595.28]); // Exact A4 Landscape
@@ -6265,7 +6265,7 @@ function buildPdfModalNavList(srcText, histId, triggerEl) {
         const hasDraw = typeof matchDrawingCardsForHistory === "function" && matchDrawingCardsForHistory(sk, histEntry).length > 0;
         const hasPdf = matchPdfPages(sk).length > 0;
         if (hasDraw || hasPdf) {
-          items.push({ src: sk, histId, label: `#${r.no || (ri + 1)}` });
+          items.push({ src: sk, histId, rowIdx: ri, label: `#${r.no || (ri + 1)}` });
         }
       });
     }
@@ -6359,7 +6359,10 @@ window.openPdfModal = async function(srcText, histId = null, opts = null) {
     const triggerEl = (ev && (ev.currentTarget || ev.target)) || null;
     const items = buildPdfModalNavList(srcText, histId, triggerEl);
     let foundIdx = -1;
-    if (triggerEl && !histId) {
+    if (opts && typeof opts.rowIdx === "number") {
+      foundIdx = items.findIndex(it => it.rowIdx === opts.rowIdx);
+    }
+    if (foundIdx < 0 && triggerEl && !histId) {
       foundIdx = items.findIndex(it => it.btn === triggerEl);
     }
     if (foundIdx < 0) {
@@ -6381,9 +6384,6 @@ window.openPdfModal = async function(srcText, histId = null, opts = null) {
 
   // Live Drawing(s) from draw.html (priority over legacy PDF, supports 1/2, 2/2 multi-page!)
   if (liveCards.length) {
-    const baseTitle = typeof buildFreshDrawingTitle === "function"
-      ? buildFreshDrawingTitle(srcText, liveCards[0])
-      : (liveCards[0].titleLine || srcText);
     if (histEntry) {
       badgeEl.textContent = `📅 スクリプト専用（${histEntry.date || ""}）※元の絵には反映されません`;
     } else {
@@ -6416,8 +6416,10 @@ window.openPdfModal = async function(srcText, histId = null, opts = null) {
     liveCards.forEach((lc, idx) => {
       const wrap = document.getElementById(`liveDrawSvgWrap_${idx}`);
       if (wrap && typeof renderScoutDrawingSvg === "function") {
-        const suffix = liveCards.length > 1 ? ` (${Number(lc.pageIdx) || (idx + 1)}/${liveCards.length})` : "";
-        const svg = renderScoutDrawingSvg(lc, baseTitle + suffix);
+        const isCustom = !!(histEntry && histEntry.customDrawings && histEntry.customDrawings[lc.id]);
+        const pNum = Number(lc.pageIdx) || (idx + 1);
+        const cardTitle = resolveCardDisplayTitle(srcText, lc, pNum, liveCards.length, isCustom);
+        const svg = renderScoutDrawingSvg(lc, cardTitle);
         svg.style.width = "100%";
         svg.style.height = "auto";
         svg.style.display = "block";
@@ -8614,17 +8616,41 @@ function buildFreshDrawingTitle(srcText, card) {
   return (card && card.titleLine) || srcText || "";
 }
 
+function resolveCardDisplayTitle(srcText, card, pageNum, totalPages, isCustom) {
+  const autoBase = typeof buildFreshDrawingTitle === "function"
+    ? buildFreshDrawingTitle(srcText, card)
+    : ((card && card.titleLine) || srcText || "");
+  const cleanAuto = String(autoBase || "").replace(/\s*\(\d+\s*\/\s*\d+\)\s*$/, "").trim();
+  let base = cleanAuto;
+  if (isCustom && card && typeof card.titleLine === "string" && card.titleLine.trim()) {
+    const cleanCustom = card.titleLine.replace(/\s*\(\d+\s*\/\s*\d+\)\s*$/, "").trim();
+    if (cleanCustom) base = cleanCustom;
+  }
+  const suffix = totalPages > 1 ? ` (${pageNum}/${totalPages})` : "";
+  return base + suffix;
+}
+
 function matchDrawingCardsForHistory(srcText, historyEntry) {
   const masterCards = matchDrawingCards(srcText);
   if (!historyEntry || !historyEntry.customDrawings || typeof historyEntry.customDrawings !== "object") {
     return masterCards;
   }
   const overrides = historyEntry.customDrawings;
-  if (masterCards.length) {
-    return masterCards.map(mc => overrides[mc.id] ? overrides[mc.id] : mc);
-  }
   const normTarget = normalizeDrawingKey(srcText || "");
-  const matched = Object.values(overrides).filter(c => c && normalizeDrawingKey(c.src || c.titleLine || "") === normTarget);
+  if (masterCards.length) {
+    const masterIds = new Set(masterCards.map(mc => mc.id));
+    const merged = masterCards.map(mc => overrides[mc.id] ? { ...overrides[mc.id], id: mc.id } : mc);
+    Object.entries(overrides).forEach(([k, c]) => {
+      if (!c || masterIds.has(k)) return;
+      if (normalizeDrawingKey(c.src || c.titleLine || "") === normTarget) {
+        merged.push({ ...c, id: c.id || k });
+      }
+    });
+    return merged.sort((a, b) => (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1));
+  }
+  const matched = Object.entries(overrides)
+    .filter(([, c]) => c && normalizeDrawingKey(c.src || c.titleLine || "") === normTarget)
+    .map(([k, c]) => ({ ...c, id: c.id || k }));
   return matched.sort((a, b) => (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1));
 }
 

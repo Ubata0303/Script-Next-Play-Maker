@@ -7219,16 +7219,93 @@
     renderDeckList();
   }
 
+  function refreshSiblingPageSuffixes(srcKey) {
+    const nk = normalizeDrawingKey(srcKey || '');
+    if (!nk) return;
+    const sibs = state.cards.filter(c => normalizeDrawingKey(c.src || '') === nk);
+    sibs.sort((a, b) => (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1));
+    const total = sibs.length;
+    sibs.forEach((c, i) => {
+      const pNum = Number(c.pageIdx) || (i + 1);
+      if (typeof c.titleLine === 'string' && c.titleLine) {
+        const cleanTitle = c.titleLine.replace(/\s*\(\d+\s*\/\s*\d+\)\s*$/, '').trim();
+        c.titleLine = total > 1 ? `${cleanTitle} (${pNum}/${total})` : cleanTitle;
+      }
+      if (typeof c._deckLabel === 'string' && c._deckLabel) {
+        const cleanDeck = c._deckLabel.replace(/\s+\d+\s*\/\s*\d+\s*$/, '').trim();
+        c._deckLabel = total > 1 ? `${cleanDeck} ${pNum}/${total}` : cleanDeck;
+      }
+    });
+  }
+
   function deleteCard(idx) {
+    const target = state.cards[idx];
+    if (!target) return;
+
+    if (activeHistoryId) {
+      const isExtraCustomPage = !!(target.id && !wsDrawingsMap.has(target.id) && (Number(target.pageIdx) || 1) > 1);
+      const hasCustomEdit = !!(target._isCustomEdited || (activeHistoryCustomDrawings && activeHistoryCustomDrawings[target.id]));
+      if (isExtraCustomPage) {
+        if (state.cards.length <= 1) {
+          showToast('最後の1枚は削除できません');
+          return;
+        }
+        if (!confirm(`このスクリプト専用に追加した複製ページ（${target._deckLabel || target.playNum || '#' + (idx + 1)}）を削除しますか？`)) return;
+        state.cards.splice(idx, 1);
+        state.currentCardIdx = clamp(state.currentCardIdx, 0, state.cards.length - 1);
+        selectedIds.clear();
+        delete activeHistoryCustomDrawings[target.id];
+        lastSyncedCardJson.delete(target.id);
+        refreshSiblingPageSuffixes(target.src);
+        if (activeWsId && fbDb && cloudUser && typeof firebase !== 'undefined') {
+          fbDb.collection('workspaces').doc(activeWsId).collection('history').doc(activeHistoryId)
+            .update({ [`customDrawings.${target.id}`]: firebase.firestore.FieldValue.delete() })
+            .catch(err => console.warn('Delete custom page error:', err));
+        }
+        saveToStorage();
+        renderAll();
+        showToast('追加ページを削除しました');
+        return;
+      }
+      if (hasCustomEdit && target.id) {
+        if (!confirm(`「${target._deckLabel || target.playNum || '#' + (idx + 1)}」のスクリプト専用編集を破棄して、元のマスター図面に戻しますか？`)) return;
+        delete activeHistoryCustomDrawings[target.id];
+        lastSyncedCardJson.delete(target.id);
+        if (activeWsId && fbDb && cloudUser && typeof firebase !== 'undefined') {
+          fbDb.collection('workspaces').doc(activeWsId).collection('history').doc(activeHistoryId)
+            .update({ [`customDrawings.${target.id}`]: firebase.firestore.FieldValue.delete() })
+            .catch(err => console.warn('Reset custom drawing error:', err));
+        }
+        const wsObj = workspacesCache.find(w => w.id === activeWsId);
+        const wsName = (wsObj && wsObj.name) ? wsObj.name : (activeWsId || '');
+        if (activeHistoryEntry) {
+          const rebuilt = buildCardsForScriptHistory(wsName, activeHistoryEntry);
+          if (rebuilt.length) {
+            state.cards = rebuilt;
+            state.cards.forEach(c => lastSyncedCardJson.set(c.id, JSON.stringify(stripCardForCloud(c))));
+            const keepIdx = state.cards.findIndex(c => c.id === target.id);
+            state.currentCardIdx = keepIdx >= 0 ? keepIdx : clamp(idx, 0, state.cards.length - 1);
+          }
+        }
+        selectedIds.clear();
+        renderAll();
+        showToast('元のマスター図面に戻しました');
+        return;
+      }
+      showToast('スクリプトの行削除は Scout Workflow（4. 練習用スクリプト）で行えます');
+      return;
+    }
+
     if (state.cards.length <= 1) {
       showToast('最後の1枚は削除できません（全消去を使ってください）');
       return;
     }
-    const target = state.cards[idx];
     if (!confirm(`カード ${target.playNum || '#' + (idx + 1)} を削除しますか？`)) return;
+    const deletedSrc = target.src;
     state.cards.splice(idx, 1);
     state.currentCardIdx = clamp(state.currentCardIdx, 0, state.cards.length - 1);
     selectedIds.clear();
+    if (deletedSrc) refreshSiblingPageSuffixes(deletedSrc);
     if (activeWsId && fbDb && cloudUser && !activeHistoryId && target && target.id) {
       wsDrawingsMap.delete(target.id);
       lastSyncedCardJson.delete(target.id);
@@ -9493,18 +9570,53 @@
 
     // Deck Buttons
     document.getElementById('btnNewCard').addEventListener('click', () => {
+      if (activeHistoryId) {
+        showToast('スクリプトのプレー追加は Scout Workflow で行えます（同じプレーの2枚目追加は「複製」を使用）');
+        return;
+      }
       const nextNum = `#${state.cards.length + 1}`;
       state.cards.push(createEmptyCard(nextNum, 'ol_only', getCard().hash, getCard().yardLine));
+      saveToStorage();
       selectCard(state.cards.length - 1);
       showToast(`新規カード ${nextNum} を追加しました`);
     });
     document.getElementById('btnDupCard').addEventListener('click', () => {
-      const copy = deepClone(getCard());
-      copy.id = uid();
-      copy.playNum = `#${state.cards.length + 1}`;
-      state.cards.splice(state.currentCardIdx + 1, 0, copy);
-      selectCard(state.currentCardIdx + 1);
-      showToast('カードを複製しました');
+      const orig = getCard();
+      const copy = deepClone(orig);
+      const nk = normalizeDrawingKey((orig && orig.src) || '');
+      if (nk && orig.src) {
+        const sameIdxs = [];
+        let maxPage = 1;
+        state.cards.forEach((c, ci) => {
+          if (normalizeDrawingKey(c.src || '') === nk) {
+            sameIdxs.push(ci);
+            maxPage = Math.max(maxPage, Number(c.pageIdx) || 1);
+          }
+        });
+        const nextPage = maxPage + 1;
+        copy.src = orig.src;
+        copy.game = orig.game;
+        copy.playNum = orig.playNum;
+        copy.pageIdx = nextPage;
+        copy.id = makeDrawingDocId(copy.src, nextPage);
+        copy._isPlaceholder = false;
+        if (activeHistoryId) copy._isCustomEdited = true;
+        const insertAt = sameIdxs.length ? (sameIdxs[sameIdxs.length - 1] + 1) : (state.currentCardIdx + 1);
+        state.cards.splice(insertAt, 0, copy);
+        refreshSiblingPageSuffixes(copy.src);
+        lastSyncedCardJson.delete(copy.id);
+        saveToStorage();
+        selectCard(insertAt);
+        const total = sameIdxs.length + 1;
+        showToast(`カードを複製しました（${nextPage}/${total}枚目）`);
+      } else {
+        copy.id = uid();
+        copy.playNum = `#${state.cards.length + 1}`;
+        state.cards.splice(state.currentCardIdx + 1, 0, copy);
+        saveToStorage();
+        selectCard(state.currentCardIdx + 1);
+        showToast('カードを複製しました');
+      }
     });
 
     // Modal Open / Close
@@ -10782,14 +10894,46 @@
       const excelHash = hStr.includes('L') ? 'L' : (hStr.includes('R') ? 'R' : 'M');
       const autoRz = excelRow ? inferRedZoneFromYardLn(excelRow.yard_ln) : false;
 
-      if (savedList.length > 0) {
-        const totalPages = savedList.length;
-        savedList.forEach((saved, sIdx) => {
+      const extraCustomList = [];
+      if (activeHistoryCustomDrawings && nk) {
+        const masterIdSet = new Set(savedList.map(s => s.id));
+        Object.entries(activeHistoryCustomDrawings).forEach(([cid, cObj]) => {
+          if (!cObj || masterIdSet.has(cid)) return;
+          if (normalizeDrawingKey(cObj.src || '') === nk) {
+            extraCustomList.push({ ...cObj, id: cid, _onlyInCustom: true });
+          }
+        });
+      }
+
+      if (savedList.length > 0 || extraCustomList.length > 0) {
+        const combinedList = savedList.concat(extraCustomList);
+        if (!savedList.length && !combinedList.some(x => (Number(x.pageIdx) || 1) === 1)) {
+          const fallbackDocId = makeDrawingDocId(srcKey || `${gameName || 'script'} #${scriptNo}`, 1);
+          combinedList.unshift({
+            id: fallbackDocId,
+            src: srcKey || `${gameName || 'script'} #${scriptNo}`,
+            game: gameName,
+            playNum: playNumStr,
+            pageIdx: 1,
+            hash: excelHash,
+            offenseDir: 'up',
+            fieldMode: autoRz ? 'redzone' : 'normal',
+            yardLine: Number(excelRow && excelRow.yard_ln) || 20,
+            elements: buildPdfStarterElements(),
+            _onlyInCustom: false
+          });
+        }
+        combinedList.sort((a, b) => (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1) || String(a.id).localeCompare(String(b.id)));
+        const totalPages = combinedList.length;
+        combinedList.forEach((saved, sIdx) => {
           const pIdx = Number(saved.pageIdx) || (sIdx + 1);
           const pageSuffixTitle = totalPages > 1 ? ` (${pIdx}/${totalPages})` : '';
           const pageSuffixDeck = totalPages > 1 ? ` ${pIdx}/${totalPages}` : '';
-          const customOverride = activeHistoryCustomDrawings && activeHistoryCustomDrawings[saved.id];
+          const customOverride = saved._onlyInCustom ? saved : (activeHistoryCustomDrawings && activeHistoryCustomDrawings[saved.id]);
           if (customOverride) {
+            const cleanCustomTitle = (typeof customOverride.titleLine === 'string' && customOverride.titleLine.trim())
+              ? customOverride.titleLine.replace(/\s*\(\d+\s*\/\s*\d+\)\s*$/, '').trim()
+              : freshTitle;
             cards.push({
               ...deepClone(customOverride),
               id: saved.id,
@@ -10797,6 +10941,7 @@
               game: gameName || saved.game || '',
               playNum: playNumStr,
               pageIdx: pIdx,
+              titleLine: cleanCustomTitle + pageSuffixTitle,
               _deckLabel: baseDeckLabel + pageSuffixDeck,
               _isCustomEdited: true,
               _isPlaceholder: false

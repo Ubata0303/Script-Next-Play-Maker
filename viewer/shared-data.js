@@ -82,9 +82,18 @@
         }
         return 0;
     }
+    function quickB64Sig(b64) {
+        const s = String(b64 || '');
+        let h = s.length;
+        const step = Math.max(1, Math.floor(s.length / 64));
+        for (let i = 0; i < s.length; i += step) {
+            h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+        }
+        return `${s.length}:${h >>> 0}`;
+    }
     function mergeToOneFile(files) {
         if (files.length === 1 || typeof XLSX === 'undefined') return b64ToFile(files[0]);
-        const sig = files.map(f => `${f.name}:${(f.b64 || '').length}`).join('|');
+        const sig = files.map(f => `${f.name}:${quickB64Sig(f.b64)}`).join('|');
         try {
             const cached = JSON.parse(sessionStorage.getItem(MERGED_CACHE_KEY) || 'null');
             if (cached && cached.sig === sig && cached.b64) {

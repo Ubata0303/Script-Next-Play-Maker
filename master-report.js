@@ -22,8 +22,30 @@
     extra: null,            // { teamName, memberList, cadence, cadencePages }
     loadedWsId: null,
     cachedBridgePayload: null,
-    cachedBridgeSig: ""
+    cachedBridgeSig: "",
+    needsReloadOnShow: false
   };
+
+  function isReportViewVisible() {
+    const vr = document.getElementById("viewReport");
+    return !!(vr && vr.classList.contains("active"));
+  }
+
+  function getLocalExtraStorageKey(wsId) {
+    return "scout_master_extra_local_" + (wsId || "default");
+  }
+
+  function resolveRunPassForReport(p) {
+    const ptD = String((p && p.play_type_d) || "").trim();
+    const pt = String((p && p.type) || "").trim();
+    if (/^run$/i.test(ptD)) return "Run";
+    if (/^pass$/i.test(ptD)) return "Pass";
+    if (/^run$/i.test(pt) || /run/i.test(pt)) return "Run";
+    if (/^pass$/i.test(pt) || /pass/i.test(pt)) return "Pass";
+    if (/run/i.test(ptD)) return "Run";
+    if (/pass/i.test(ptD)) return "Pass";
+    return pt || "";
+  }
 
   function esc(s) {
     return String(s ?? "").replace(/[&<>"']/g, c => ({
@@ -91,20 +113,23 @@
     const byGame = new Map();
     plays.forEach(p => {
       const g = p.game || "Game";
+      const rp = resolveRunPassForReport(p);
+      const yl = p.yard_ln != null ? p.yard_ln : "";
       if (!byGame.has(g)) byGame.set(g, []);
       byGame.get(g).push({
         "OF PLAY#": p.play != null ? p.play : "",
         "ODK": p.odk || "O",
         "DN": p.dn != null ? p.dn : "",
         "DIST": p.dist != null ? p.dist : "",
-        "BALL ON": p.yard_ln != null ? p.yard_ln : "",
+        "YARD LN": yl,
+        "BALL ON": yl,
         "HASH": p.hash || "",
         "PERSONNEL": p.personnel || "",
         "OFF FORM": p.raw_form || p.form || "",
         "MOTION": p.motion || "",
         "OFF PLAY": p.off_play || "",
-        "PLAY TYPE": p.type || "",
-        "PLAY TYPE(D)": p.play_type_d || p.type || "",
+        "PLAY TYPE": rp,
+        "PLAY TYPE(D)": rp,
         "GN/LS": p.gain != null ? p.gain : 0,
         "ZONE": p.pass_zone != null ? p.pass_zone : "",
         "OPP TEAM": g
@@ -181,16 +206,52 @@
     return out;
   }
 
+  function buildTendencyGamesArray(plays) {
+    if (!plays.length) return [];
+    const header = [
+      "OF PLAY#", "ODK", "DN", "DIST", "YARD LN", "HASH",
+      "PERSONNEL", "OFF FORM", "MOTION", "OFF PLAY",
+      "PLAY TYPE", "PLAY TYPE(D)", "GN/LS", "ZONE"
+    ];
+    const byGame = new Map();
+    plays.forEach(p => {
+      const g = p.game || "Game";
+      const rp = resolveRunPassForReport(p);
+      if (!byGame.has(g)) byGame.set(g, [header]);
+      byGame.get(g).push([
+        p.play != null ? p.play : "",
+        p.odk || "O",
+        p.dn != null ? p.dn : "",
+        p.dist != null ? p.dist : "",
+        p.yard_ln != null ? p.yard_ln : "",
+        p.hash || "",
+        p.personnel || "",
+        p.raw_form || p.form || "",
+        p.motion || "",
+        p.off_play || "",
+        rp,
+        rp,
+        p.gain != null ? p.gain : 0,
+        p.pass_zone != null ? p.pass_zone : ""
+      ]);
+    });
+    const out = [];
+    byGame.forEach((data, gameName) => out.push({ gameName, data }));
+    return out;
+  }
+
   function buildUnifiedPayload(titleOverride) {
     const plays = getTargetPlays();
     const drawings = getTargetDrawings();
     const teamName = titleOverride || getWorkspaceName();
-    const sig = `${teamName}|${plays.length}|${[...MASTER_STATE.targetGames].sort().join(",")}|${drawings.length}|${MASTER_STATE.extra ? JSON.stringify(MASTER_STATE.extra).length : 0}`;
+    const hasXlsx = typeof XLSX !== "undefined" ? 1 : 0;
+    const sig = `${teamName}|${hasXlsx}|${plays.length}|${[...MASTER_STATE.targetGames].sort().join(",")}|${drawings.length}|${MASTER_STATE.extra ? JSON.stringify(MASTER_STATE.extra).length : 0}`;
     if (MASTER_STATE.cachedBridgePayload && MASTER_STATE.cachedBridgeSig === sig) {
       return MASTER_STATE.cachedBridgePayload;
     }
 
     const files = buildXlsxFileEntries(plays, teamName);
+    const games = buildTendencyGamesArray(plays);
     const playDiagrams = buildPlayDiagramsFromDraw(drawings, plays);
     const baseExtra = MASTER_STATE.extra || {};
     const scoutingExtra = {
@@ -204,11 +265,14 @@
 
     const payload = {
       exportedAt: new Date().toISOString(),
+      games: games,
       files: files,
       scoutingExtra: scoutingExtra
     };
-    MASTER_STATE.cachedBridgePayload = payload;
-    MASTER_STATE.cachedBridgeSig = sig;
+    if (!plays.length || files.length > 0) {
+      MASTER_STATE.cachedBridgePayload = payload;
+      MASTER_STATE.cachedBridgeSig = sig;
+    }
     window.__SCOUT_MASTER_BRIDGE_DATA = payload;
     return payload;
   }
@@ -286,13 +350,28 @@
     const panel = document.getElementById(panelId);
     if (!panel || !url) return;
 
+    if (!isReportViewVisible()) {
+      MASTER_STATE.needsReloadOnShow = true;
+      return;
+    }
+
+    // If SheetJS is still loading and plays exist, wait briefly before loading iframe
+    if (typeof XLSX === "undefined" && getTargetPlays().length > 0 && (tabKey === "passzone" || tabKey === "tendency")) {
+      panel.innerHTML = '<div style="padding:36px;text-align:center;color:#64748B;font-size:13px;background:#fff;border:1px solid #E2E8F0;border-radius:14px;">⏳ Excel解析エンジンを準備中です...</div>';
+      setTimeout(() => {
+        if (MASTER_STATE.activeTab === tabKey) renderEmbeddedTab(tabKey, true);
+      }, 250);
+      return;
+    }
+
     // Prepare payload before loading iframe
     buildUnifiedPayload();
 
     const existing = panel.querySelector("iframe");
-    if (existing && !forceReload && existing.dataset.sig === MASTER_STATE.cachedBridgeSig) {
+    if (existing && !forceReload && !MASTER_STATE.needsReloadOnShow && existing.dataset.sig === MASTER_STATE.cachedBridgeSig) {
       return;
     }
+    MASTER_STATE.needsReloadOnShow = false;
     const bust = Date.now();
     const sep = url.includes("?") ? "&" : "?";
     panel.innerHTML = `
@@ -340,7 +419,12 @@
   }
 
   async function saveExtraToCloud(extraObj) {
-    try { localStorage.setItem("scout_master_extra_local", extraObj ? JSON.stringify(extraObj) : ""); } catch (_) {}
+    const curWs = (typeof CLOUD_STATE !== "undefined" && CLOUD_STATE.wsId) ? CLOUD_STATE.wsId : "default";
+    try {
+      const k = getLocalExtraStorageKey(curWs);
+      if (extraObj) localStorage.setItem(k, JSON.stringify(extraObj));
+      else localStorage.removeItem(k);
+    } catch (_) {}
     if (typeof isCloudActive !== "function" || !isCloudActive()) return;
     const wsId = CLOUD_STATE.wsId;
     const wsRef = CLOUD_STATE.db.collection("workspaces").doc(wsId);
@@ -365,9 +449,16 @@
   }
 
   async function loadExtraFromCloudForCurrentWs() {
+    const curWs = (typeof CLOUD_STATE !== "undefined" && CLOUD_STATE.wsId) ? CLOUD_STATE.wsId : "default";
+    if (MASTER_STATE.loadedWsId && MASTER_STATE.loadedWsId !== curWs) {
+      MASTER_STATE.targetGames.clear();
+      MASTER_STATE.extra = null;
+      invalidateBridgeCache();
+      updateExtraPdfStatusUI();
+    }
     if (typeof isCloudActive !== "function" || !isCloudActive()) {
       try {
-        const raw = localStorage.getItem("scout_master_extra_local");
+        const raw = localStorage.getItem(getLocalExtraStorageKey(curWs)) || localStorage.getItem("scout_master_extra_local");
         MASTER_STATE.extra = raw ? JSON.parse(raw) : null;
       } catch (_) { MASTER_STATE.extra = null; }
       invalidateBridgeCache();
@@ -389,6 +480,7 @@
       }
       invalidateBridgeCache();
       updateExtraPdfStatusUI();
+      renderTargetGamesBar();
       if (MASTER_STATE.activeTab !== "dashboard") renderEmbeddedTab(MASTER_STATE.activeTab, true);
     } catch (err) {
       console.warn("loadExtraFromCloud error:", err);
@@ -520,6 +612,13 @@
         if (rem) { try { localStorage.setItem(PASS_REMEMBER_KEY, pw); } catch (_) {} }
         else { try { localStorage.removeItem(PASS_REMEMBER_KEY); } catch (_) {} }
 
+        if (typeof XLSX === "undefined") {
+          for (let w = 0; w < 20 && typeof XLSX === "undefined"; w++) {
+            await new Promise(r => setTimeout(r, 150));
+          }
+          if (typeof XLSX === "undefined") throw new Error("Excel出力エンジンの読み込みが完了していません。ページを再読み込みしてお試しください。");
+        }
+
         invalidateBridgeCache();
         const payload = buildUnifiedPayload(title);
         const encrypted = await encryptPayload(payload, pw);
@@ -532,9 +631,11 @@
         const pubRef = CLOUD_STATE.db.collection("published").doc("latest");
         const oldChunks = await pubRef.collection("chunks").get();
         if (oldChunks.docs.length) {
-          const batch = CLOUD_STATE.db.batch();
-          oldChunks.docs.forEach(d => batch.delete(d.ref));
-          await batch.commit();
+          for (let bi = 0; bi < oldChunks.docs.length; bi += 400) {
+            const batch = CLOUD_STATE.db.batch();
+            oldChunks.docs.slice(bi, bi + 400).forEach(d => batch.delete(d.ref));
+            await batch.commit();
+          }
         }
         await Promise.all(chunks.map((c, i) => pubRef.collection("chunks").doc(`c_${i}`).set({ data: c })));
         await pubRef.set({
@@ -617,6 +718,27 @@
         if (MASTER_STATE.activeTab === "diagram") renderEmbeddedTab("diagram", true);
         return res;
       };
+    }
+
+    if (typeof window.showView === "function" && !window.__masterHookedShowView) {
+      window.__masterHookedShowView = true;
+      const origShowView = window.showView;
+      window.showView = function (viewName, ...rest) {
+        const res = origShowView.call(this, viewName, ...rest);
+        if (viewName === "report") {
+          renderTargetGamesBar();
+          if (MASTER_STATE.activeTab !== "dashboard") {
+            renderEmbeddedTab(MASTER_STATE.activeTab, false);
+          }
+        }
+        return res;
+      };
+    }
+
+    if (typeof CLOUD_STATE !== "undefined" && CLOUD_STATE.wsId && CLOUD_STATE.user) {
+      loadExtraFromCloudForCurrentWs();
+    } else {
+      loadExtraFromCloudForCurrentWs();
     }
 
     setInterval(() => {

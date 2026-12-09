@@ -322,7 +322,9 @@
         const base = clone(DEFAULT_EXTRA);
         const saved = publishedExtra !== undefined ? publishedExtra : readRawExtra();
         if (!saved) return base;
-        const rawMemberList = saved.memberList || base.memberList;
+        const emptyMemberList = { offTitle: "OFF Member List", offRows: [], fourthTitle: "4th Down Member List", fgTitle: "FG Member", fgMembers: [], pcTitle: "PC Member", pcMembers: [], numColor: "#0432ff" };
+        const emptyCadence = { pageTitle: "Cadence", subtitle: "", headline: "未登録（1.インポート画面でPDFを取り込んでください）", items: [], image: null };
+        const rawMemberList = saved.memberList || (saved._fromMaster ? emptyMemberList : base.memberList);
 
         // 過去の誤判定（安東選手などを法政と誤認したオレンジ強制上書き）を自己修復
         if (rawMemberList && (rawMemberList.numColor === '#e97132' || rawMemberList.numColor === '#e57229')) {
@@ -337,7 +339,7 @@
         const colorTone = detectColorTone(currentNumColor);
 
         const rawDiagrams = Array.isArray(saved.playDiagrams) ? saved.playDiagrams : (base.playDiagrams || []);
-        const rawCadence = ensureCadencePageClean(saved.cadence || base.cadence, colorTone);
+        const rawCadence = ensureCadencePageClean(saved.cadence || (saved._fromMaster ? emptyCadence : base.cadence), colorTone);
         const rawCadencePages = (Array.isArray(saved.cadencePages) ? saved.cadencePages : (saved.cadence?.pages || [])).map(p => ensureCadencePageClean(p, colorTone));
         if (rawCadencePages.length > 0 && rawCadence) {
             rawCadence.headline = rawCadencePages[0].headline;
@@ -430,26 +432,48 @@
         return jpegs;
     }
 
-    // PDF.js の読み込み（file:// や Safari でも Worker がブロックされないよう必ず Blob URL 化）
+    // PDF.js の読み込み（Safari / Chrome / file:// すべてで Worker ハングを100%防ぐため window.pdfjsWorker + Blob URL 併用）
+    const PDFJS_CDN_MAIN = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+    const PDFJS_CDN_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     let pdfJsPromise = null;
+    let workerScriptPromise = null;
     let workerBlobReady = false;
+
+    function loadWorkerScriptOnMainThread() {
+        if (window.pdfjsWorker) return Promise.resolve(true);
+        if (workerScriptPromise) return workerScriptPromise;
+        workerScriptPromise = new Promise(resolve => {
+            const ws = document.createElement('script');
+            ws.src = PDFJS_CDN_WORKER;
+            ws.onload = () => resolve(!!window.pdfjsWorker);
+            ws.onerror = () => { workerScriptPromise = null; resolve(false); };
+            document.head.appendChild(ws);
+        });
+        return workerScriptPromise;
+    }
+
     async function ensurePdfWorkerBlob() {
-        if (workerBlobReady || !window.pdfjsLib) return;
+        if (!window.pdfjsLib) return;
+        await loadWorkerScriptOnMainThread();
+        if (workerBlobReady) return;
         const cur = window.pdfjsLib.GlobalWorkerOptions && window.pdfjsLib.GlobalWorkerOptions.workerSrc;
         if (typeof cur === 'string' && cur.startsWith('blob:')) {
             workerBlobReady = true;
             return;
         }
-        const workerUrl = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        if (typeof location !== 'undefined' && location.protocol === 'file:') {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_CDN_WORKER;
+            return;
+        }
         try {
-            const res = await fetch(workerUrl);
+            const res = await fetch(PDFJS_CDN_WORKER);
             if (!res.ok) throw new Error('HTTP ' + res.status);
             const code = await res.text();
             const blob = new Blob([code], { type: 'application/javascript' });
             window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(blob);
             workerBlobReady = true;
         } catch (e) {
-            window.pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_CDN_WORKER;
         }
     }
     function loadPdfJs() {
@@ -459,12 +483,12 @@
         if (pdfJsPromise) return pdfJsPromise;
         pdfJsPromise = new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+            s.src = PDFJS_CDN_MAIN;
             s.onload = async () => {
                 await ensurePdfWorkerBlob();
                 resolve(window.pdfjsLib);
             };
-            s.onerror = () => reject(new Error('PDF.jsの読み込みに失敗しました'));
+            s.onerror = () => { pdfJsPromise = null; reject(new Error('PDF.jsの読み込みに失敗しました')); };
             document.head.appendChild(s);
         });
         return pdfJsPromise;
@@ -1049,13 +1073,20 @@
         const buf = await file.arrayBuffer();
         const jpegs = extractJpegsFromPdfBuffer(buf.slice(0));
         const pdfjsLib = await loadPdfJs();
-        const pdf = await pdfjsLib.getDocument({
+        const docOptsBase = {
             data: new Uint8Array(buf),
-            disableWorker: !workerBlobReady,
+            isEvalSupported: false,
             cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',
             cMapPacked: true,
             standardFontDataUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/'
-        }).promise;
+        };
+        let pdf = null;
+        if (window.pdfjsWorker) {
+            // window.pdfjsWorker が読み込み済みなら disableWorker: true で Safari / file:// の Worker デッドロックを完全回避
+            pdf = await pdfjsLib.getDocument(Object.assign({}, docOptsBase, { disableWorker: true })).promise;
+        } else {
+            pdf = await pdfjsLib.getDocument(Object.assign({}, docOptsBase, { disableWorker: !workerBlobReady })).promise;
+        }
 
         const result = {};
         const playDiagrams = [];
@@ -1064,6 +1095,7 @@
         for (let p = 1; p <= pdf.numPages; p++) {
             if (typeof onProgress === 'function') {
                 onProgress(p, pdf.numPages);
+                await new Promise(r => setTimeout(r, 0));
             }
             const page = await pdf.getPage(p);
             const viewport = page.getViewport({ scale: 1 });
