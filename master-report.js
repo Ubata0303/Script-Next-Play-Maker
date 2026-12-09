@@ -20,6 +20,10 @@
     activeTab: "dashboard",
     targetGames: new Set(), // empty = all imported games
     extra: null,            // { teamName, memberList, cadence, cadencePages }
+    savedReports: [],       // [{ id, title, games: [], createdAt, updatedAt }]
+    activeReportId: null,   // selected savedReport.id or null (unsaved ad-hoc)
+    publishedIds: new Set(),
+    publishedMap: new Map(),
     loadedWsId: null,
     cachedBridgePayload: null,
     cachedBridgeSig: "",
@@ -33,6 +37,27 @@
 
   function getLocalExtraStorageKey(wsId) {
     return "scout_master_extra_local_" + (wsId || "default");
+  }
+
+  function getLocalReportsStorageKey(wsId) {
+    return "scout_master_saved_reports_" + (wsId || "default");
+  }
+
+  function newReportId() {
+    return `rep_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  }
+
+  function getActiveSavedReport() {
+    if (!MASTER_STATE.activeReportId) return null;
+    return MASTER_STATE.savedReports.find(r => r.id === MASTER_STATE.activeReportId) || null;
+  }
+
+  function isActiveReportDirty() {
+    const rep = getActiveSavedReport();
+    if (!rep) return false;
+    const savedSorted = [...new Set(Array.isArray(rep.games) ? rep.games : [])].sort().join("|");
+    const curSorted = [...MASTER_STATE.targetGames].sort().join("|");
+    return savedSorted !== curSorted;
   }
 
   function resolveRunPassForReport(p) {
@@ -329,9 +354,313 @@
           if (typeof refreshView === "function") refreshView();
         }
         renderTargetGamesBar();
+        renderSavedReportsBar();
         if (MASTER_STATE.activeTab !== "dashboard") renderEmbeddedTab(MASTER_STATE.activeTab, true);
       };
     });
+  }
+
+  /* ==================== 1B. SAVED REPORTS BAR (CREATE / SELECT / SAVE / RENAME / DELETE) ==================== */
+  function applyTargetGamesToViews(gamesArr) {
+    const imported = getImportedGames();
+    MASTER_STATE.targetGames.clear();
+    if (Array.isArray(gamesArr) && gamesArr.length) {
+      gamesArr.forEach(g => {
+        if (!imported.length || imported.includes(g)) MASTER_STATE.targetGames.add(g);
+      });
+    }
+    invalidateBridgeCache();
+    if (typeof FILTER_STATE !== "undefined" && FILTER_STATE.games) {
+      FILTER_STATE.games.clear();
+      MASTER_STATE.targetGames.forEach(g => FILTER_STATE.games.add(g));
+      if (typeof createGamePills === "function") createGamePills();
+      if (typeof refreshView === "function") refreshView();
+    }
+    renderTargetGamesBar();
+    renderSavedReportsBar();
+    if (MASTER_STATE.activeTab !== "dashboard") renderEmbeddedTab(MASTER_STATE.activeTab, true);
+  }
+
+  async function saveSavedReportsToCloud() {
+    const curWs = (typeof CLOUD_STATE !== "undefined" && CLOUD_STATE.wsId) ? CLOUD_STATE.wsId : "default";
+    try {
+      localStorage.setItem(getLocalReportsStorageKey(curWs), JSON.stringify(MASTER_STATE.savedReports || []));
+    } catch (_) {}
+    if (typeof isCloudActive !== "function" || !isCloudActive()) return;
+    const wsId = CLOUD_STATE.wsId;
+    if (!wsId) return;
+    try {
+      await CLOUD_STATE.db.collection("workspaces").doc(wsId).set({
+        savedReports: MASTER_STATE.savedReports || [],
+        updatedAt: Date.now()
+      }, { merge: true });
+    } catch (err) {
+      console.warn("saveSavedReportsToCloud error:", err);
+    }
+  }
+
+  async function refreshPublishedStatusFromCloud() {
+    if (typeof isCloudActive !== "function" || !isCloudActive()) return;
+    try {
+      const m = await fetchPublishedManifest();
+      MASTER_STATE.publishedIds = new Set((m.reports || []).map(r => r.id));
+      MASTER_STATE.publishedMap = new Map((m.reports || []).map(r => [r.id, r]));
+      renderSavedReportsBar();
+    } catch (err) {
+      console.warn("refreshPublishedStatusFromCloud error:", err);
+    }
+  }
+
+  async function unpublishReportById(reportId, silentConfirm = false) {
+    if (!reportId) return false;
+    if (typeof CLOUD_STATE === "undefined" || !CLOUD_STATE.db || !CLOUD_STATE.user) {
+      alert("公開停止にはFirebaseへのログインが必要です。");
+      return false;
+    }
+    const rep = MASTER_STATE.savedReports.find(r => r.id === reportId) || MASTER_STATE.publishedMap.get(reportId);
+    const label = (rep && rep.title) || reportId;
+    if (!silentConfirm && !confirm(`「${label}」のスマホ公開を停止しますか？\n（PC側の保存済みレポート自体は消えません）`)) {
+      return false;
+    }
+    try {
+      const m = await fetchPublishedManifest();
+      const docRef = CLOUD_STATE.db.collection("published").doc(reportId);
+      await deletePublishedDocChunks(docRef);
+      if (reportId !== "latest") {
+        await docRef.delete().catch(() => {});
+      }
+      const nextReports = (m.reports || []).filter(x => x.id !== reportId);
+      const nextDefault = (m.defaultReportId === reportId)
+        ? ((nextReports[0] && nextReports[0].id) || "")
+        : m.defaultReportId;
+      const pubLatestRef = CLOUD_STATE.db.collection("published").doc("latest");
+      const updateObj = {
+        reportsJson: JSON.stringify(nextReports),
+        defaultReportId: nextDefault,
+        updatedAt: Date.now()
+      };
+      if (reportId === "latest") updateObj.chunkCount = 0;
+      await pubLatestRef.set(updateObj, { merge: true });
+      MASTER_STATE.publishedIds = new Set(nextReports.map(r => r.id));
+      MASTER_STATE.publishedMap = new Map(nextReports.map(r => [r.id, r]));
+      renderSavedReportsBar();
+      return true;
+    } catch (err) {
+      console.error("unpublishReportById error:", err);
+      alert("公開停止に失敗しました: " + (err.message || err));
+      return false;
+    }
+  }
+
+  function openCreateSavedReportModal() {
+    const games = getImportedGames();
+    if (!games.length) {
+      alert("先に「1. インポート」画面でExcelを取り込んでください。");
+      return;
+    }
+    const wsName = getWorkspaceName();
+    const curSel = new Set(MASTER_STATE.targetGames);
+    const isAllDefault = curSel.size === 0;
+
+    const ov = document.createElement("div");
+    ov.id = "createSavedReportOverlay";
+    ov.style.cssText = "position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,0.6);display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(2px);";
+    ov.innerHTML = `
+      <div style="background:#fff;border-radius:16px;padding:22px 24px;width:min(480px,95vw);max-height:88vh;overflow-y:auto;box-shadow:0 24px 60px rgba(15,23,42,0.28);color:#0F172A;" onclick="event.stopPropagation();">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <h3 style="margin:0;font-size:17px;font-weight:800;">📁 新しいスカウティングレポートを作成</h3>
+          <button type="button" id="crCloseBtn" style="border:none;background:#F1F5F9;border-radius:8px;width:30px;height:30px;cursor:pointer;font-weight:800;">✕</button>
+        </div>
+        <div style="margin-bottom:14px;">
+          <label style="display:block;font-size:12px;font-weight:700;color:#334155;margin-bottom:4px;">レポート名</label>
+          <input type="text" id="crTitleInput" value="" placeholder="例: ${esc(wsName)} Big Gameのみ / ${esc(wsName)} 去年のみ" style="width:100%;padding:9px 11px;border:1px solid #CBD5E1;border-radius:8px;font-size:13.5px;font-weight:700;">
+        </div>
+        <div style="margin-bottom:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <label style="font-size:12px;font-weight:700;color:#334155;">対象試合（未選択＝全試合）</label>
+            <div style="display:flex;gap:6px;">
+              <button type="button" id="crSelectAllBtn" style="font-size:11px;padding:3px 8px;border:1px solid #CBD5E1;border-radius:6px;background:#F8FAFC;cursor:pointer;font-weight:700;">全試合にする</button>
+              <button type="button" id="crClearAllBtn" style="font-size:11px;padding:3px 8px;border:1px solid #CBD5E1;border-radius:6px;background:#F8FAFC;cursor:pointer;font-weight:700;">チェック全解除</button>
+            </div>
+          </div>
+          <div id="crGamesList" style="max-height:220px;overflow-y:auto;border:1px solid #E2E8F0;border-radius:10px;padding:8px 10px;background:#F8FAFC;display:flex;flex-direction:column;gap:5px;">
+            ${games.map(g => `
+              <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#1E293B;cursor:pointer;padding:3px 4px;border-radius:6px;">
+                <input type="checkbox" class="cr-game-cb" value="${esc(g)}" ${(!isAllDefault && curSel.has(g)) ? "checked" : ""} style="width:16px;height:16px;cursor:pointer;">
+                <span>${esc(g)}</span>
+              </label>
+            `).join("")}
+          </div>
+          <div id="crHintText" style="font-size:11.5px;color:#64748B;margin-top:5px;"></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+          <button type="button" id="crCancelBtn" class="sc-btn-ghost" style="padding:8px 14px;">キャンセル</button>
+          <button type="button" id="crSaveBtn" class="sc-btn-primary" style="padding:8px 18px;background:#0F172A;">💾 作成して開く</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(ov);
+    const close = () => ov.remove();
+    ov.onclick = close;
+    document.getElementById("crCloseBtn").onclick = close;
+    document.getElementById("crCancelBtn").onclick = close;
+    const titleInput = document.getElementById("crTitleInput");
+    const cbs = () => Array.from(ov.querySelectorAll(".cr-game-cb"));
+    const hintEl = document.getElementById("crHintText");
+    function updateHint() {
+      const picked = cbs().filter(c => c.checked).map(c => c.value);
+      hintEl.textContent = picked.length === 0 || picked.length === games.length
+        ? `対象：全試合（${games.length}試合）`
+        : `対象：選択した ${picked.length} 試合`;
+    }
+    cbs().forEach(c => { c.onchange = updateHint; });
+    document.getElementById("crSelectAllBtn").onclick = () => { cbs().forEach(c => { c.checked = false; }); updateHint(); };
+    document.getElementById("crClearAllBtn").onclick = () => { cbs().forEach(c => { c.checked = false; }); updateHint(); };
+    updateHint();
+    setTimeout(() => titleInput.focus(), 30);
+
+    document.getElementById("crSaveBtn").onclick = async () => {
+      const picked = cbs().filter(c => c.checked).map(c => c.value);
+      const savedGames = (picked.length === 0 || picked.length === games.length) ? [] : picked;
+      const fallbackName = savedGames.length ? `${wsName}（${savedGames.length}試合）` : `${wsName} 全試合`;
+      const title = (titleInput.value || "").trim() || fallbackName;
+      const now = Date.now();
+      const newRep = {
+        id: newReportId(),
+        title,
+        games: savedGames,
+        createdAt: now,
+        updatedAt: now
+      };
+      MASTER_STATE.savedReports.push(newRep);
+      MASTER_STATE.activeReportId = newRep.id;
+      close();
+      applyTargetGamesToViews(newRep.games);
+      await saveSavedReportsToCloud();
+    };
+  }
+
+  function renderSavedReportsBar() {
+    const box = document.getElementById("masterSavedReportsBox");
+    const editBox = document.getElementById("masterReportEditActions");
+    const pubBox = document.getElementById("masterPublishActions");
+    if (!box) return;
+
+    const reps = MASTER_STATE.savedReports || [];
+    const activeRep = getActiveSavedReport();
+    const isAllAdhoc = !activeRep;
+
+    let html = "";
+    if (!reps.length) {
+      html += `<button type="button" data-srep="__ADHOC__" style="padding:5px 11px;border-radius:999px;font-size:12px;font-weight:700;cursor:pointer;border:1px solid #0F172A;background:#0F172A;color:#fff;">全試合（デフォルト）</button>`;
+    } else {
+      if (isAllAdhoc) {
+        html += `<button type="button" data-srep="__ADHOC__" style="padding:5px 11px;border-radius:999px;font-size:12px;font-weight:700;cursor:pointer;border:1px solid #0F172A;background:#0F172A;color:#fff;">一時選択</button>`;
+      }
+      reps.forEach(r => {
+        const on = activeRep && activeRep.id === r.id;
+        const isPub = MASTER_STATE.publishedIds.has(r.id);
+        const pubBadge = isPub
+          ? `<span style="display:inline-block;margin-left:5px;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:800;background:${on ? "#10B981" : "#ECFDF5"};color:${on ? "#fff" : "#047857"};border:${on ? "none" : "1px solid #A7F3D0"};">📱 公開中</span>`
+          : "";
+        const cntLabel = Array.isArray(r.games) && r.games.length ? `${r.games.length}試合` : "全試合";
+        html += `<button type="button" data-srep="${esc(r.id)}" style="display:inline-flex;align-items:center;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:700;cursor:pointer;border:1px solid ${on ? "#0F172A" : "#CBD5E1"};background:${on ? "#0F172A" : "#fff"};color:${on ? "#fff" : "#1E293B"};">
+          <span>${esc(r.title)}</span>
+          <span style="margin-left:4px;font-size:10.5px;opacity:0.75;">(${cntLabel})</span>
+          ${pubBadge}
+        </button>`;
+      });
+    }
+    html += `<button type="button" id="btnAddSavedReport" style="padding:5px 11px;border-radius:999px;font-size:12px;font-weight:700;cursor:pointer;border:1px dashed #94A3B8;background:#F8FAFC;color:#334155;">＋ 新規作成</button>`;
+    box.innerHTML = html;
+
+    box.querySelectorAll("button[data-srep]").forEach(btn => {
+      btn.onclick = () => {
+        const rid = btn.dataset.srep;
+        if (rid === "__ADHOC__") {
+          MASTER_STATE.activeReportId = null;
+          applyTargetGamesToViews([]);
+          return;
+        }
+        const hit = MASTER_STATE.savedReports.find(x => x.id === rid);
+        if (!hit) return;
+        MASTER_STATE.activeReportId = hit.id;
+        applyTargetGamesToViews(hit.games || []);
+      };
+    });
+    const addBtn = document.getElementById("btnAddSavedReport");
+    if (addBtn) addBtn.onclick = openCreateSavedReportModal;
+
+    if (editBox) {
+      if (activeRep) {
+        const dirty = isActiveReportDirty();
+        editBox.innerHTML = `
+          ${dirty ? `<button type="button" id="btnSaveRepChanges" style="padding:4px 10px;border-radius:7px;border:1px solid #F59E0B;background:#FEF3C7;color:#92400E;font-size:11.5px;font-weight:800;cursor:pointer;">💾 試合変更を保存</button>` : ""}
+          <button type="button" id="btnRenameRep" style="padding:4px 9px;border-radius:7px;border:1px solid #CBD5E1;background:#fff;color:#475569;font-size:11.5px;font-weight:700;cursor:pointer;">✏️ 名前変更</button>
+          <button type="button" id="btnDeleteRep" style="padding:4px 9px;border-radius:7px;border:1px solid #FECDD3;background:#FFF1F2;color:#BE123C;font-size:11.5px;font-weight:700;cursor:pointer;">🗑 削除</button>
+        `;
+        const saveChgBtn = document.getElementById("btnSaveRepChanges");
+        if (saveChgBtn) {
+          saveChgBtn.onclick = async () => {
+            const allGames = getImportedGames();
+            const picked = [...MASTER_STATE.targetGames];
+            activeRep.games = (picked.length === 0 || picked.length === allGames.length) ? [] : picked;
+            activeRep.updatedAt = Date.now();
+            await saveSavedReportsToCloud();
+            renderSavedReportsBar();
+          };
+        }
+        document.getElementById("btnRenameRep").onclick = async () => {
+          const nextName = prompt("新しいレポート名を入力してください:", activeRep.title);
+          if (!nextName || !nextName.trim()) return;
+          activeRep.title = nextName.trim();
+          activeRep.updatedAt = Date.now();
+          await saveSavedReportsToCloud();
+          renderSavedReportsBar();
+        };
+        document.getElementById("btnDeleteRep").onclick = async () => {
+          const isPub = MASTER_STATE.publishedIds.has(activeRep.id);
+          const msg = isPub
+            ? `レポート「${activeRep.title}」を削除しますか？\n※スマホ版で公開中のデータも同時に公開停止されます。`
+            : `レポート「${activeRep.title}」を削除しますか？`;
+          if (!confirm(msg)) return;
+          if (isPub) await unpublishReportById(activeRep.id, true);
+          MASTER_STATE.savedReports = MASTER_STATE.savedReports.filter(x => x.id !== activeRep.id);
+          MASTER_STATE.activeReportId = MASTER_STATE.savedReports[0] ? MASTER_STATE.savedReports[0].id : null;
+          await saveSavedReportsToCloud();
+          applyTargetGamesToViews(MASTER_STATE.activeReportId ? (MASTER_STATE.savedReports[0].games || []) : []);
+        };
+      } else {
+        editBox.innerHTML = "";
+      }
+    }
+
+    if (pubBox) {
+      const isCurPub = !!(activeRep && MASTER_STATE.publishedIds.has(activeRep.id));
+      const pubCount = MASTER_STATE.publishedIds.size;
+      pubBox.innerHTML = `
+        <button type="button" class="master-publish-btn" id="btnMasterPublish" onclick="openMobilePublishModal()">${isCurPub ? "📱 スマホ版を更新" : "📱 このレポートをスマホへ配信"}</button>
+        ${isCurPub ? `<button type="button" id="btnMasterUnpublish" style="padding:7px 12px;border-radius:8px;border:1px solid #FECDD3;background:#FFF1F2;color:#BE123C;font-size:12px;font-weight:800;cursor:pointer;">🔕 公開停止</button>` : ""}
+        ${pubCount > 0 ? `<button type="button" id="btnCopyMobileUrl" style="padding:7px 10px;border-radius:8px;border:1px solid #CBD5E1;background:#fff;color:#334155;font-size:12px;font-weight:700;cursor:pointer;" title="選手に共有するスマホ版URLをコピー">🔗 URLコピー (${pubCount})</button>` : ""}
+      `;
+      const unpubBtn = document.getElementById("btnMasterUnpublish");
+      if (unpubBtn && activeRep) {
+        unpubBtn.onclick = () => unpublishReportById(activeRep.id, false);
+      }
+      const copyBtn = document.getElementById("btnCopyMobileUrl");
+      if (copyBtn) {
+        copyBtn.onclick = async () => {
+          const viewerUrl = new URL("viewer/livereport.html", location.href).href;
+          try {
+            await navigator.clipboard.writeText(viewerUrl);
+            copyBtn.textContent = "✅ コピー済";
+            setTimeout(() => { copyBtn.textContent = `🔗 URLコピー (${MASTER_STATE.publishedIds.size})`; }, 1800);
+          } catch (_) {
+            prompt("スマホ版URL（コピーしてください）:", viewerUrl);
+          }
+        };
+      }
+    }
   }
 
   /* ==================== 2. MASTER SUB-TAB SWITCHING (1:1 IFRAME EMBED) ==================== */
@@ -391,6 +720,7 @@
       if (el) el.style.display = (k === MASTER_STATE.activeTab) ? "block" : "none";
     });
     renderTargetGamesBar();
+    renderSavedReportsBar();
     if (MASTER_STATE.activeTab !== "dashboard") {
       renderEmbeddedTab(MASTER_STATE.activeTab, false);
     }
@@ -453,16 +783,24 @@
     if (MASTER_STATE.loadedWsId && MASTER_STATE.loadedWsId !== curWs) {
       MASTER_STATE.targetGames.clear();
       MASTER_STATE.extra = null;
+      MASTER_STATE.savedReports = [];
+      MASTER_STATE.activeReportId = null;
       invalidateBridgeCache();
       updateExtraPdfStatusUI();
+      renderSavedReportsBar();
     }
     if (typeof isCloudActive !== "function" || !isCloudActive()) {
       try {
         const raw = localStorage.getItem(getLocalExtraStorageKey(curWs)) || localStorage.getItem("scout_master_extra_local");
         MASTER_STATE.extra = raw ? JSON.parse(raw) : null;
       } catch (_) { MASTER_STATE.extra = null; }
+      try {
+        const rRaw = localStorage.getItem(getLocalReportsStorageKey(curWs));
+        MASTER_STATE.savedReports = rRaw ? JSON.parse(rRaw) : [];
+      } catch (_) { MASTER_STATE.savedReports = []; }
       invalidateBridgeCache();
       updateExtraPdfStatusUI();
+      renderSavedReportsBar();
       return;
     }
     const wsId = CLOUD_STATE.wsId;
@@ -478,9 +816,22 @@
       } else {
         MASTER_STATE.extra = null;
       }
+      if (Array.isArray(meta.savedReports)) {
+        MASTER_STATE.savedReports = meta.savedReports.filter(r => r && r.id);
+      } else {
+        try {
+          const rRaw = localStorage.getItem(getLocalReportsStorageKey(wsId));
+          MASTER_STATE.savedReports = rRaw ? JSON.parse(rRaw) : [];
+        } catch (_) { MASTER_STATE.savedReports = []; }
+      }
+      if (MASTER_STATE.activeReportId && !MASTER_STATE.savedReports.some(r => r.id === MASTER_STATE.activeReportId)) {
+        MASTER_STATE.activeReportId = null;
+      }
       invalidateBridgeCache();
       updateExtraPdfStatusUI();
       renderTargetGamesBar();
+      renderSavedReportsBar();
+      refreshPublishedStatusFromCloud();
       if (MASTER_STATE.activeTab !== "dashboard") renderEmbeddedTab(MASTER_STATE.activeTab, true);
     } catch (err) {
       console.warn("loadExtraFromCloud error:", err);
@@ -595,12 +946,14 @@
       return;
     }
 
+    const activeRep = getActiveSavedReport();
+    const isUpdating = !!(activeRep && MASTER_STATE.publishedIds.has(activeRep.id));
     const drawings = getTargetDrawings();
     const games = [...new Set(plays.map(p => p.game).filter(Boolean))].sort();
     const wsName = getWorkspaceName();
-    const defaultTitle = MASTER_STATE.targetGames.size > 0
-      ? `${wsName}（${games.length}試合）`
-      : wsName;
+    const defaultTitle = activeRep
+      ? activeRep.title
+      : (MASTER_STATE.targetGames.size > 0 ? `${wsName}（${games.length}試合）` : `${wsName} 全試合`);
     let savedPw = "";
     try { savedPw = localStorage.getItem(PASS_REMEMBER_KEY) || ""; } catch (_) {}
 
@@ -608,9 +961,9 @@
     ov.id = "mobilePublishOverlay";
     ov.style.cssText = "position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,0.65);display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(2px);";
     ov.innerHTML = `
-      <div style="background:#fff;border-radius:16px;padding:22px 24px;width:min(520px,95vw);max-height:90vh;overflow-y:auto;box-shadow:0 24px 60px rgba(15,23,42,0.3);color:#0F172A;" onclick="event.stopPropagation();">
+      <div style="background:#fff;border-radius:16px;padding:22px 24px;width:min(480px,95vw);max-height:90vh;overflow-y:auto;box-shadow:0 24px 60px rgba(15,23,42,0.3);color:#0F172A;" onclick="event.stopPropagation();">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <h3 style="margin:0;font-size:17px;font-weight:800;">📱 スマホ版へワンクリック配信</h3>
+          <h3 style="margin:0;font-size:17px;font-weight:800;">${isUpdating ? "📱 スマホ版の公開データを更新" : "📱 このレポートをスマホへ配信"}</h3>
           <button type="button" id="pubCloseBtn" style="border:none;background:#F1F5F9;border-radius:8px;width:30px;height:30px;cursor:pointer;font-weight:800;">✕</button>
         </div>
         <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:11px 13px;font-size:12.5px;line-height:1.6;margin-bottom:14px;">
@@ -619,14 +972,8 @@
           <div><strong>データ内訳:</strong> ${plays.length}スナップ ／ Draw作図 ${drawings.length}枚 ／ Member・Cadence ${MASTER_STATE.extra ? "あり" : "なし"}</div>
         </div>
         <div style="margin-bottom:12px;">
-          <label style="display:block;font-size:12px;font-weight:700;color:#334155;margin-bottom:4px;">配信先レポート（同じ相手でも複数作成できます）</label>
-          <select id="pubTargetSelect" style="width:100%;padding:9px 11px;border:1px solid #CBD5E1;border-radius:8px;font-size:13px;font-weight:700;background:#fff;color:#0F172A;">
-            <option value="__NEW__">➕ 新しいレポートとして追加</option>
-          </select>
-        </div>
-        <div style="margin-bottom:12px;">
           <label style="display:block;font-size:12px;font-weight:700;color:#334155;margin-bottom:4px;">レポート名（スマホ側の切替メニューに表示）</label>
-          <input type="text" id="pubTeamTitle" value="${esc(defaultTitle)}" placeholder="例: 関学 Big Gameのみ / 関学 2025年のみ" style="width:100%;padding:9px 11px;border:1px solid #CBD5E1;border-radius:8px;font-size:13.5px;font-weight:700;">
+          <input type="text" id="pubTeamTitle" value="${esc(defaultTitle)}" placeholder="例: ${esc(wsName)} Big Gameのみ" style="width:100%;padding:9px 11px;border:1px solid #CBD5E1;border-radius:8px;font-size:13.5px;font-weight:700;">
         </div>
         <div style="margin-bottom:10px;">
           <label style="display:block;font-size:12px;font-weight:700;color:#334155;margin-bottom:4px;">選手用 合言葉パスワード（6文字以上・暗号化保護）</label>
@@ -636,13 +983,9 @@
           </label>
         </div>
         <div id="pubErrMsg" style="display:none;color:#DC2626;font-size:12px;font-weight:700;margin-bottom:10px;"></div>
-        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
           <button type="button" id="pubCancelBtn" class="sc-btn-ghost" style="padding:8px 14px;">キャンセル</button>
-          <button type="button" id="pubRunBtn" class="sc-btn-primary" style="padding:8px 18px;background:#059669;">🚀 今すぐスマホへ配信</button>
-        </div>
-        <div style="margin-top:16px;padding-top:12px;border-top:1px solid #E2E8F0;">
-          <div style="font-size:12px;font-weight:800;color:#475569;margin-bottom:8px;">📋 現在スマホ版に公開中のレポート一覧</div>
-          <div id="pubReportListBox" style="font-size:12px;color:#64748B;">⏳ 読み込み中...</div>
+          <button type="button" id="pubRunBtn" class="sc-btn-primary" style="padding:8px 18px;background:#059669;">${isUpdating ? "🔄 今すぐスマホ版を更新" : "🚀 今すぐスマホへ配信"}</button>
         </div>
       </div>
     `;
@@ -652,91 +995,7 @@
     document.getElementById("pubCloseBtn").onclick = close;
     document.getElementById("pubCancelBtn").onclick = close;
 
-    let currentManifest = { reports: [], defaultReportId: "" };
-    const targetSel = document.getElementById("pubTargetSelect");
     const titleInp = document.getElementById("pubTeamTitle");
-    const listBox = document.getElementById("pubReportListBox");
-
-    function renderPublishedListUI() {
-      const prevVal = targetSel.value;
-      const reps = currentManifest.reports || [];
-      targetSel.innerHTML = `<option value="__NEW__">➕ 新しいレポートとして追加</option>` +
-        reps.map(r => `<option value="${esc(r.id)}">🔄 上書き更新：${esc(r.title)}（${(r.games || []).length}試合 / ${formatShortDate(r.updatedAt)}）</option>`).join("");
-      if (prevVal && reps.some(r => r.id === prevVal)) {
-        targetSel.value = prevVal;
-      }
-
-      if (!reps.length) {
-        listBox.innerHTML = '<div style="color:#94A3B8;font-size:12px;">まだ公開中のレポートはありません。</div>';
-        return;
-      }
-      listBox.innerHTML = reps.map(r => `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid #E2E8F0;border-radius:8px;background:#F8FAFC;margin-bottom:6px;">
-          <div style="min-width:0;flex:1;">
-            <div style="font-weight:700;color:#0F172A;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(r.title)}</div>
-            <div style="font-size:11px;color:#64748B;">${(r.games || []).length}試合 ・ ${r.playCount || 0}スナップ ・ 更新 ${esc(formatShortDate(r.updatedAt))}</div>
-          </div>
-          <button type="button" data-del-rep="${esc(r.id)}" style="border:1px solid #FECDD3;background:#FFF1F2;color:#BE123C;border-radius:6px;padding:4px 9px;font-size:11.5px;font-weight:700;cursor:pointer;flex-shrink:0;">🗑 削除</button>
-        </div>
-      `).join("");
-
-      listBox.querySelectorAll("button[data-del-rep]").forEach(delBtn => {
-        delBtn.onclick = async () => {
-          const rid = delBtn.dataset.delRep;
-          const targetRep = (currentManifest.reports || []).find(x => x.id === rid);
-          if (!targetRep) return;
-          if (!confirm(`公開中のレポート「${targetRep.title}」をスマホ版から削除しますか？`)) return;
-          delBtn.disabled = true;
-          delBtn.textContent = "削除中...";
-          try {
-            const docRef = CLOUD_STATE.db.collection("published").doc(rid);
-            await deletePublishedDocChunks(docRef);
-            if (rid !== "latest") {
-              await docRef.delete().catch(() => {});
-            }
-            const nextReports = (currentManifest.reports || []).filter(x => x.id !== rid);
-            const nextDefault = (currentManifest.defaultReportId === rid)
-              ? ((nextReports[0] && nextReports[0].id) || "")
-              : currentManifest.defaultReportId;
-            const pubLatestRef = CLOUD_STATE.db.collection("published").doc("latest");
-            const updateObj = {
-              reportsJson: JSON.stringify(nextReports),
-              defaultReportId: nextDefault,
-              updatedAt: Date.now()
-            };
-            if (rid === "latest") {
-              updateObj.chunkCount = 0;
-            }
-            await pubLatestRef.set(updateObj, { merge: true });
-            currentManifest = { reports: nextReports, defaultReportId: nextDefault };
-            renderPublishedListUI();
-          } catch (err) {
-            console.error("Delete report error:", err);
-            alert("削除に失敗しました: " + (err.message || err));
-            delBtn.disabled = false;
-            delBtn.textContent = "🗑 削除";
-          }
-        };
-      });
-    }
-
-    targetSel.onchange = () => {
-      const v = targetSel.value;
-      if (v === "__NEW__") {
-        titleInp.value = defaultTitle;
-      } else {
-        const hit = (currentManifest.reports || []).find(r => r.id === v);
-        if (hit && hit.title) titleInp.value = hit.title;
-      }
-    };
-
-    fetchPublishedManifest().then(m => {
-      currentManifest = m;
-      renderPublishedListUI();
-    }).catch(err => {
-      console.warn("fetchPublishedManifest error:", err);
-      listBox.innerHTML = '<div style="color:#94A3B8;font-size:12px;">公開一覧の取得に失敗しました（新規配信はそのまま実行できます）。</div>';
-    });
 
     document.getElementById("pubRunBtn").onclick = async () => {
       const title = (titleInp.value || "").trim() || defaultTitle;
@@ -744,7 +1003,6 @@
       const rem = document.getElementById("pubRememberPw").checked;
       const errEl = document.getElementById("pubErrMsg");
       const btn = document.getElementById("pubRunBtn");
-      const selectedTarget = targetSel.value || "__NEW__";
 
       if (pw.length < 6) {
         errEl.textContent = "パスワードは6文字以上で入力してください。";
@@ -766,14 +1024,34 @@
           if (typeof XLSX === "undefined") throw new Error("Excel出力エンジンの読み込みが完了していません。ページを再読み込みしてお試しください。");
         }
 
-        // 最新の公開一覧を再取得して競合を防止
+        const now = Date.now();
+        const allGames = getImportedGames();
+        const pickedGames = [...MASTER_STATE.targetGames];
+        const savedGames = (pickedGames.length === 0 || pickedGames.length === allGames.length) ? [] : pickedGames;
+
+        // 保存済みレポートが未選択なら自動で保存済みレポートにも登録（選択中なら最新タイトル・試合で更新）
+        let targetRep = activeRep;
+        if (!targetRep) {
+          targetRep = {
+            id: newReportId(),
+            title,
+            games: savedGames,
+            createdAt: now,
+            updatedAt: now
+          };
+          MASTER_STATE.savedReports.push(targetRep);
+          MASTER_STATE.activeReportId = targetRep.id;
+        } else {
+          targetRep.title = title;
+          targetRep.games = savedGames;
+          targetRep.updatedAt = now;
+        }
+        await saveSavedReportsToCloud();
+
+        let currentManifest = { reports: [], defaultReportId: "" };
         try { currentManifest = await fetchPublishedManifest(); } catch (_) {}
 
-        const isNew = selectedTarget === "__NEW__";
-        const reportId = isNew
-          ? `rep_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
-          : selectedTarget;
-
+        const reportId = targetRep.id;
         invalidateBridgeCache();
         const payload = buildUnifiedPayload(title);
         const encrypted = await encryptPayload(payload, pw);
@@ -783,7 +1061,6 @@
           chunks.push(encStr.slice(i, i + MASTER_CHUNK_SIZE));
         }
 
-        const now = Date.now();
         const targetDocRef = CLOUD_STATE.db.collection("published").doc(reportId);
         await deletePublishedDocChunks(targetDocRef);
         await Promise.all(chunks.map((c, i) => targetDocRef.collection("chunks").doc(`c_${i}`).set({ data: c })));
@@ -799,34 +1076,23 @@
           updatedAt: now,
           publishedAt: payload.exportedAt
         };
-
-        if (reportId !== "latest") {
-          await targetDocRef.set(entryMeta);
-        }
+        await targetDocRef.set(entryMeta);
 
         const nextReports = [entryMeta, ...(currentManifest.reports || []).filter(r => r.id !== reportId)];
         const pubLatestRef = CLOUD_STATE.db.collection("published").doc("latest");
-        const latestUpdate = {
+        await pubLatestRef.set({
           reportsJson: JSON.stringify(nextReports),
           defaultReportId: reportId,
           updatedAt: now
-        };
-        if (reportId === "latest") {
-          Object.assign(latestUpdate, {
-            teamName: title,
-            chunkCount: chunks.length,
-            playCount: plays.length,
-            drawingCount: drawings.length,
-            games: games,
-            hasExtra: !!MASTER_STATE.extra,
-            publishedAt: payload.exportedAt
-          });
-        }
-        await pubLatestRef.set(latestUpdate, { merge: true });
+        }, { merge: true });
+
+        MASTER_STATE.publishedIds = new Set(nextReports.map(r => r.id));
+        MASTER_STATE.publishedMap = new Map(nextReports.map(r => [r.id, r]));
+        renderSavedReportsBar();
 
         const viewerUrl = new URL("viewer/livereport.html", location.href).href;
         close();
-        if (confirm(`✅ スマホ版への配信が完了しました！\n「${title}」（${plays.length}スナップ・図面${drawings.length}枚 / 公開中 全${nextReports.length}件）\n\nスマホ版URL（1本で全レポート切替可）:\n${viewerUrl}\n\n「OK」を押すとスマホ版URLをクリップボードにコピーします。`)) {
+        if (confirm(`✅ スマホ版への配信が完了しました！\n「${title}」（${plays.length}スナップ・図面${drawings.length}枚 / スマホ公開中 全${nextReports.length}件）\n\nスマホ版URL:\n${viewerUrl}\n\n「OK」を押すとスマホ版URLをクリップボードにコピーします。`)) {
           try { await navigator.clipboard.writeText(viewerUrl); } catch (_) {}
         }
       } catch (err) {
@@ -834,7 +1100,7 @@
         errEl.textContent = "配信エラー: " + (err.message || err);
         errEl.style.display = "block";
         btn.disabled = false;
-        btn.textContent = "🚀 今すぐスマホへ配信";
+        btn.textContent = isUpdating ? "🔄 今すぐスマホ版を更新" : "🚀 今すぐスマホへ配信";
       }
     };
   };
@@ -880,6 +1146,7 @@
         const res = origSetup.apply(this, args);
         invalidateBridgeCache();
         renderTargetGamesBar();
+        renderSavedReportsBar();
         if (MASTER_STATE.activeTab !== "dashboard") renderEmbeddedTab(MASTER_STATE.activeTab, true);
         return res;
       };
@@ -902,6 +1169,8 @@
         const res = origShowView.call(this, viewName, ...rest);
         if (viewName === "report") {
           renderTargetGamesBar();
+          renderSavedReportsBar();
+          refreshPublishedStatusFromCloud();
           if (MASTER_STATE.activeTab !== "dashboard") {
             renderEmbeddedTab(MASTER_STATE.activeTab, false);
           }
@@ -923,6 +1192,7 @@
     }, 1200);
 
     renderTargetGamesBar();
+    renderSavedReportsBar();
   }
 
   if (document.readyState === "loading") {

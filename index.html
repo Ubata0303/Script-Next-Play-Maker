@@ -2377,14 +2377,23 @@
       </p>
     </div>
 
-    <!-- Master Control Bar: Target Games + Mobile Publish + 6 Sub-Tabs -->
+    <!-- Master Control Bar: Saved Reports + Target Games + Mobile Publish + 6 Sub-Tabs -->
     <div class="master-bar no-print">
+      <div id="masterSavedReportsRow" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid #E2E8F0;">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;flex:1;">
+          <span style="font-size:12px;font-weight:800;color:#475569;white-space:nowrap;">📁 レポート:</span>
+          <div id="masterSavedReportsBox" style="display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center;"></div>
+        </div>
+        <div id="masterReportEditActions" style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;"></div>
+      </div>
       <div class="master-bar-top">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;flex:1;">
           <span style="font-size:12px;font-weight:800;color:#475569;white-space:nowrap;">🎯 レポート対象試合:</span>
           <div id="masterTargetGamesBox" style="display:inline-flex;gap:5px;flex-wrap:wrap;align-items:center;"></div>
         </div>
-        <button type="button" class="master-publish-btn" onclick="openMobilePublishModal()">📱 スマホへ配信</button>
+        <div id="masterPublishActions" style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;flex-shrink:0;">
+          <button type="button" class="master-publish-btn" id="btnMasterPublish" onclick="openMobilePublishModal()">📱 このレポートをスマホへ配信</button>
+        </div>
       </div>
       <div class="master-tabs">
         <button type="button" class="master-tab-btn active" data-mtab="dashboard" onclick="switchMasterTab('dashboard')">📊 Dashboard</button>
