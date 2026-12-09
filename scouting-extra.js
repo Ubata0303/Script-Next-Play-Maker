@@ -430,24 +430,38 @@
         return jpegs;
     }
 
-    // PDF.js の読み込み（file:// で開いたときも Worker がブロックされないよう Blob URL 化）
+    // PDF.js の読み込み（file:// や Safari でも Worker がブロックされないよう必ず Blob URL 化）
     let pdfJsPromise = null;
+    let workerBlobReady = false;
+    async function ensurePdfWorkerBlob() {
+        if (workerBlobReady || !window.pdfjsLib) return;
+        const cur = window.pdfjsLib.GlobalWorkerOptions && window.pdfjsLib.GlobalWorkerOptions.workerSrc;
+        if (typeof cur === 'string' && cur.startsWith('blob:')) {
+            workerBlobReady = true;
+            return;
+        }
+        const workerUrl = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        try {
+            const res = await fetch(workerUrl);
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const code = await res.text();
+            const blob = new Blob([code], { type: 'application/javascript' });
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(blob);
+            workerBlobReady = true;
+        } catch (e) {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+        }
+    }
     function loadPdfJs() {
-        if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+        if (window.pdfjsLib) {
+            return ensurePdfWorkerBlob().then(() => window.pdfjsLib);
+        }
         if (pdfJsPromise) return pdfJsPromise;
         pdfJsPromise = new Promise((resolve, reject) => {
             const s = document.createElement('script');
             s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
             s.onload = async () => {
-                const workerUrl = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-                try {
-                    const res = await fetch(workerUrl);
-                    const code = await res.text();
-                    const blob = new Blob([code], { type: 'application/javascript' });
-                    window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(blob);
-                } catch (e) {
-                    window.pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
-                }
+                await ensurePdfWorkerBlob();
                 resolve(window.pdfjsLib);
             };
             s.onerror = () => reject(new Error('PDF.jsの読み込みに失敗しました'));
@@ -1037,6 +1051,7 @@
         const pdfjsLib = await loadPdfJs();
         const pdf = await pdfjsLib.getDocument({
             data: new Uint8Array(buf),
+            disableWorker: !workerBlobReady,
             cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',
             cMapPacked: true,
             standardFontDataUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/'

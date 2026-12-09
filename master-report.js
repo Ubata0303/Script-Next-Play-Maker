@@ -405,7 +405,11 @@
     const origTitle = dz ? dz.querySelector(".drop-title")?.textContent : "";
     if (dz && dz.querySelector(".drop-title")) dz.querySelector(".drop-title").textContent = "⏳ PDFを解析中（文字色・メンバー・Cadence抽出）...";
     try {
-      await window.TBScoutingExtra.importFromPdfFile(file);
+      await window.TBScoutingExtra.importFromPdfFile(file, (cur, tot) => {
+        if (dz && dz.querySelector(".drop-title")) {
+          dz.querySelector(".drop-title").textContent = `⏳ PDFを解析中 (${cur} / ${tot} ページ)...`;
+        }
+      });
       const latest = window.TBScoutingExtra.getExtraData();
       MASTER_STATE.extra = {
         teamName: latest.teamName || getWorkspaceName(),
