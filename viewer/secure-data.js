@@ -10,6 +10,7 @@
     const PASS_KEY = 'tb-viewer-pass:' + APP_SCOPE; // フォルダ（チーム）ごとに独立保存
     const LEGACY_PASS_KEY = 'tb-viewer-pass';
     const CHECK_TS_KEY = 'tb-last-head-check:' + APP_SCOPE;
+    const SELECTED_REP_KEY = 'tb-selected-report:' + APP_SCOPE;
 
     // ---------- 暗号化・復号 ----------
     function toB64(bytes) {
@@ -216,8 +217,9 @@
         return (etag || lm) ? `${etag}|${lm}` : '';
     }
 
-    async function saveToCache(fullData, sig) {
+    async function saveToCache(reportId, fullData, sig) {
         try {
+            const rid = reportId || 'latest';
             const diagrams = (fullData.scoutingExtra && Array.isArray(fullData.scoutingExtra.playDiagrams))
                 ? fullData.scoutingExtra.playDiagrams
                 : [];
@@ -227,23 +229,74 @@
             }
             // 1. 軽量データ（集計・メンバー・ケイデンス）を最優先で保存完了させる（約10ms）
             await cacheSet({
-                meta: {
+                [`meta:${rid}`]: {
+                    reportId: rid,
                     sig: sig || 'cached',
                     exportedAt: fullData.exportedAt || '',
                     hasDiagrams: diagrams.length > 0,
                     savedAt: Date.now()
                 },
-                light: lightCopy
+                [`light:${rid}`]: lightCopy
             });
             // 2. 図面配列は画面表示を待たせずに非同期トランザクションで保存
             cacheSet({
-                diagrams: diagrams
+                [`diagrams:${rid}`]: diagrams
             });
         } catch (_) {}
     }
 
     const IS_EMBED = (typeof location !== 'undefined') && /[?&]embed=1\b/.test(location.search);
-    const FB_PUBLISHED_BASE = 'https://firestore.googleapis.com/v1/projects/script-maker-f829a/databases/(default)/documents/published/latest';
+    const FB_PUBLISHED_ROOT = 'https://firestore.googleapis.com/v1/projects/script-maker-f829a/databases/(default)/documents/published';
+    const FB_PUBLISHED_BASE = FB_PUBLISHED_ROOT + '/latest';
+
+    let currentReportsList = [];
+    let currentActiveReportId = '';
+
+    function getSavedReportId() {
+        try {
+            if (typeof location !== 'undefined' && location.search) {
+                const sp = new URLSearchParams(location.search);
+                const qRep = sp.get('report');
+                if (qRep) {
+                    localStorage.setItem(SELECTED_REP_KEY, qRep);
+                    return qRep;
+                }
+            }
+        } catch (_) {}
+        try { return localStorage.getItem(SELECTED_REP_KEY) || ''; } catch (_) { return ''; }
+    }
+
+    function setSavedReportId(rid) {
+        currentActiveReportId = rid || '';
+        try {
+            if (rid) localStorage.setItem(SELECTED_REP_KEY, rid);
+            else localStorage.removeItem(SELECTED_REP_KEY);
+        } catch (_) {}
+    }
+
+    function emitReportsUpdated() {
+        try {
+            window.dispatchEvent(new CustomEvent('tb-reports-updated', {
+                detail: {
+                    reports: currentReportsList.slice(),
+                    activeReportId: currentActiveReportId
+                }
+            }));
+        } catch (_) {}
+    }
+
+    function selectReport(reportId) {
+        if (!reportId || reportId === currentActiveReportId) return;
+        setSavedReportId(reportId);
+        try { sessionStorage.removeItem(CHECK_TS_KEY); } catch (_) {}
+        try {
+            const url = new URL(location.href);
+            url.searchParams.delete('report');
+            location.href = url.href;
+        } catch (_) {
+            location.reload();
+        }
+    }
 
     if (IS_EMBED) {
         const st = document.createElement('style');
@@ -290,19 +343,42 @@
         if (!res.ok) throw new Error(`配信データの取得に失敗しました (HTTP ${res.status})`);
         const doc = await res.json();
         const f = doc.fields || {};
+        let reports = [];
+        const reportsJson = readFsField(f.reportsJson);
+        if (typeof reportsJson === 'string' && reportsJson.trim()) {
+            try {
+                const parsed = JSON.parse(reportsJson);
+                if (Array.isArray(parsed)) reports = parsed.filter(r => r && r.id && Number(r.chunkCount) > 0);
+            } catch (_) {}
+        }
+        if (!reports.length) {
+            const legacyCount = Number(readFsField(f.chunkCount) || 0);
+            if (legacyCount > 0) {
+                reports = [{
+                    id: 'latest',
+                    title: String(readFsField(f.teamName) || 'Scouting Report'),
+                    chunkCount: legacyCount,
+                    updatedAt: String(readFsField(f.updatedAt) || ''),
+                    publishedAt: String(readFsField(f.publishedAt) || '')
+                }];
+            }
+        }
+        const defaultReportId = String(readFsField(f.defaultReportId) || (reports[0] && reports[0].id) || '');
         return {
             updatedAt: String(readFsField(f.updatedAt) || ''),
-            chunkCount: Number(readFsField(f.chunkCount) || 0),
-            teamName: String(readFsField(f.teamName) || '')
+            defaultReportId,
+            reports
         };
     }
 
-    async function fetchFirebasePayload(meta) {
-        const cnt = Number(meta && meta.chunkCount) || 0;
+    async function fetchFirebasePayload(reportMeta) {
+        const cnt = Number(reportMeta && reportMeta.chunkCount) || 0;
+        const rid = (reportMeta && reportMeta.id) || 'latest';
         if (!cnt) throw new Error('配信データが空です。Scout Workflow から配信を実行してください。');
+        const docUrl = `${FB_PUBLISHED_ROOT}/${encodeURIComponent(rid)}`;
         const parts = await Promise.all(
             Array.from({ length: cnt }, (_, i) =>
-                fetch(`${FB_PUBLISHED_BASE}/chunks/c_${i}`, { cache: 'no-cache' })
+                fetch(`${docUrl}/chunks/c_${i}`, { cache: 'no-cache' })
                     .then(r => { if (!r.ok) throw new Error(`chunk ${i} HTTP ${r.status}`); return r.json(); })
                     .then(d => readFsField(d.fields && d.fields.data) || '')
             )
@@ -310,7 +386,20 @@
         return JSON.parse(parts.join(''));
     }
 
-    function checkUpdateInBackground(cachedMeta, savedPass) {
+    function pickTargetReport(reports, defaultReportId, preferredId) {
+        if (!Array.isArray(reports) || !reports.length) return null;
+        if (preferredId) {
+            const hit = reports.find(r => r.id === preferredId);
+            if (hit) return hit;
+        }
+        if (defaultReportId) {
+            const def = reports.find(r => r.id === defaultReportId);
+            if (def) return def;
+        }
+        return reports[0];
+    }
+
+    function checkUpdateInBackground(activeRid, cachedMeta, savedPass) {
         if (IS_EMBED || !savedPass || !cachedMeta) return;
         try {
             const lastCheck = parseInt(sessionStorage.getItem(CHECK_TS_KEY) || '0', 10);
@@ -321,18 +410,36 @@
         setTimeout(async () => {
             try {
                 const fbMeta = await fetchFirebaseMeta();
-                const remoteSig = fbMeta.updatedAt;
+                if (!fbMeta.reports.length) return;
+                currentReportsList = fbMeta.reports;
+                await cacheSet({
+                    reports_manifest: {
+                        reports: fbMeta.reports,
+                        defaultReportId: fbMeta.defaultReportId,
+                        updatedAt: fbMeta.updatedAt
+                    }
+                });
+                emitReportsUpdated();
+
+                const target = pickTargetReport(fbMeta.reports, fbMeta.defaultReportId, activeRid);
+                if (!target) return;
+                if (target.id !== activeRid) {
+                    setSavedReportId(target.id);
+                    location.reload();
+                    return;
+                }
+                const remoteSig = String(target.updatedAt || fbMeta.updatedAt || '');
                 if (!remoteSig || !cachedMeta.sig || cachedMeta.sig === 'cached' || remoteSig === cachedMeta.sig) {
                     if (remoteSig && cachedMeta.sig === 'cached') {
                         cachedMeta.sig = remoteSig;
-                        cacheSet({ meta: cachedMeta });
+                        cacheSet({ [`meta:${activeRid}`]: cachedMeta });
                     }
                     return;
                 }
-                const payload = await fetchFirebasePayload(fbMeta);
+                const payload = await fetchFirebasePayload(target);
                 const fresh = payload.enc ? await decrypt(payload, savedPass) : payload;
                 if (fresh) {
-                    await saveToCache(fresh, remoteSig);
+                    await saveToCache(target.id, fresh, remoteSig);
                     if (fresh.exportedAt && fresh.exportedAt !== cachedMeta.exportedAt) {
                         location.reload();
                     }
@@ -356,35 +463,61 @@
 
             const isPlayPage = /(play|livereport)/i.test(location.pathname) || !!document.getElementById('play-grid') || !!document.getElementById('clipsList');
             const saved = getSaved();
+            const preferredId = getSavedReportId();
 
             // パスワード保存済みなら、通信を一切待たずにIndexedDBから即座（0.05秒）に復元
             if (saved) {
                 try {
-                    const [cachedMeta, light] = await Promise.all([cacheGet('meta'), cacheGet('light')]);
-                    if (light) {
-                        let ready = true;
-                        if (isPlayPage && cachedMeta && cachedMeta.hasDiagrams) {
-                            const diagrams = await cacheGet('diagrams');
-                            if (Array.isArray(diagrams) && diagrams.length > 0) {
-                                if (light.scoutingExtra) light.scoutingExtra.playDiagrams = diagrams;
-                            } else {
-                                ready = false;
+                    const manifest = await cacheGet('reports_manifest');
+                    if (manifest && Array.isArray(manifest.reports) && manifest.reports.length) {
+                        currentReportsList = manifest.reports;
+                        const cachedTarget = pickTargetReport(manifest.reports, manifest.defaultReportId, preferredId);
+                        const rid = cachedTarget ? cachedTarget.id : (preferredId || 'latest');
+                        const [cachedMeta, light] = await Promise.all([cacheGet(`meta:${rid}`), cacheGet(`light:${rid}`)]);
+                        if (light) {
+                            let ready = true;
+                            if (isPlayPage && cachedMeta && cachedMeta.hasDiagrams) {
+                                const diagrams = await cacheGet(`diagrams:${rid}`);
+                                if (Array.isArray(diagrams) && diagrams.length > 0) {
+                                    if (light.scoutingExtra) light.scoutingExtra.playDiagrams = diagrams;
+                                } else {
+                                    ready = false;
+                                }
                             }
-                        }
-                        if (ready) {
-                            published = light;
-                            published.__encrypted = true;
-                            addLogoutButton();
-                            checkUpdateInBackground(cachedMeta, saved);
-                            return published;
+                            if (ready) {
+                                setSavedReportId(rid);
+                                emitReportsUpdated();
+                                published = light;
+                                published.__encrypted = true;
+                                addLogoutButton();
+                                checkUpdateInBackground(rid, cachedMeta, saved);
+                                return published;
+                            }
                         }
                     }
                 } catch (_) {}
             }
 
             const fbMeta = await fetchFirebaseMeta();
-            const remoteSig = fbMeta.updatedAt || '';
-            const payload = await fetchFirebasePayload(fbMeta);
+            if (!fbMeta.reports.length) {
+                throw new Error('配信データが空です。Scout Workflow から配信を実行してください。');
+            }
+            currentReportsList = fbMeta.reports;
+            await cacheSet({
+                reports_manifest: {
+                    reports: fbMeta.reports,
+                    defaultReportId: fbMeta.defaultReportId,
+                    updatedAt: fbMeta.updatedAt
+                }
+            });
+
+            const targetReport = pickTargetReport(fbMeta.reports, fbMeta.defaultReportId, preferredId);
+            const targetId = targetReport.id;
+            setSavedReportId(targetId);
+            emitReportsUpdated();
+
+            const remoteSig = String(targetReport.updatedAt || fbMeta.updatedAt || '');
+            const payload = await fetchFirebasePayload(targetReport);
             if (!payload.enc) return (published = payload);
             if (!cryptoAvailable()) throw new Error('この接続では暗号を解除できません（https で開いてください）。');
 
@@ -402,7 +535,7 @@
             addLogoutButton();
 
             try { sessionStorage.setItem(CHECK_TS_KEY, String(Date.now())); } catch (_) {}
-            await saveToCache(published, remoteSig || String(payload.salt || ''));
+            await saveToCache(targetId, published, remoteSig || String(payload.salt || ''));
 
             return published;
         })();
@@ -429,5 +562,14 @@
         setTimeout(place, 0);
     }
 
-    window.TBSecure = { encrypt, decrypt, askNewPassword, getPublished, cryptoAvailable, logout };
+    window.TBSecure = {
+        encrypt,
+        decrypt,
+        askNewPassword,
+        getPublished,
+        cryptoAvailable,
+        logout,
+        selectReport,
+        getReports: () => ({ reports: currentReportsList.slice(), activeReportId: currentActiveReportId })
+    };
 })();
