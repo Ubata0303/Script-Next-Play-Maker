@@ -8719,14 +8719,30 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
   // 1. Field background (Normal / Red Zone)
   const fieldLayer = elSvg("g", {}, svg);
   elSvg("rect", { x: FIELD_LEFT, y: FIELD_TOP, width: FIELD_W, height: FIELD_BOX_H, fill: "#ffffff" }, fieldLayer);
-  const isRZ = card.fieldMode === "redzone";
-  const lineYs = isRZ
+  let resolvedMode = card.fieldMode || "normal";
+  if (resolvedMode === "redzone" && Number(card.rzLayoutVer) !== 2) {
+    let yl = card.yardLine;
+    if (Array.isArray(RAW_DATA) && card.src) {
+      const nk = normalizeDrawingKey(card.src);
+      const hit = RAW_DATA.find(p => normalizeDrawingKey(p.src || `${p.game || ""} #${p.play || ""}`) === nk);
+      if (hit && hit.yard_ln != null && hit.yard_ln !== "") yl = hit.yard_ln;
+    }
+    const yNum = Number(yl);
+    if (!isNaN(yNum) && yl !== undefined && yl !== null && yl !== "") {
+      const toGoal = yNum < 0 ? 100 + yNum : yNum;
+      if (toGoal >= 1 && toGoal <= 10) resolvedMode = "gl";
+    }
+  }
+  const isRZ = resolvedMode === "redzone";
+  const isGL = resolvedMode === "gl";
+  const isEZ = isRZ || isGL;
+  const lineYs = isGL
     ? [FIELD_TOP + BAND_H * 2, FIELD_TOP + BAND_H * 3, FIELD_TOP + BAND_H * 4, FIELD_TOP + BAND_H * 5, FIELD_TOP + BAND_H * 6]
     : [FIELD_TOP + BAND_H, FIELD_TOP + BAND_H * 2, FIELD_TOP + BAND_H * 3, FIELD_TOP + BAND_H * 4, FIELD_TOP + BAND_H * 5, FIELD_TOP + BAND_H * 6];
   lineYs.forEach(y => elSvg("line", { x1: FIELD_LEFT, y1: y.toFixed(2), x2: FIELD_RIGHT, y2: y.toFixed(2), stroke: "#000000", "stroke-width": 1.41 }, fieldLayer));
 
   const tickW = 11.99, crossH = 11.29;
-  const startBand = isRZ ? 2 : 0;
+  const startBand = isGL ? 2 : (isRZ ? 1 : 0);
   for (let b = startBand; b <= 6; b++) {
     const y0 = FIELD_TOP + b * BAND_H;
     for (let s = 1; s <= 4; s++) {
@@ -8738,7 +8754,7 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
       elSvg("line", { x1: FIELD_RIGHT - tickW, y1: ty.toFixed(2), x2: FIELD_RIGHT, y2: ty.toFixed(2), stroke: "#000000", "stroke-width": 1.41 }, fieldLayer);
     }
   }
-  const crossYs = isRZ ? lineYs.slice(1) : lineYs;
+  const crossYs = isEZ ? lineYs.slice(1) : lineYs;
   crossYs.forEach(y => {
     [HASH_L, HASH_R].forEach(hx => {
       elSvg("line", { x1: hx.toFixed(2), y1: (y - crossH / 2).toFixed(2), x2: hx.toFixed(2), y2: (y + crossH / 2).toFixed(2), stroke: "#000000", "stroke-width": 1.41 }, fieldLayer);
@@ -8763,36 +8779,39 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
     elSvg("polygon", { points: ptsStr, fill: "#ffffff", stroke: "#000000", "stroke-width": 1.41, "stroke-linejoin": "miter" }, fieldLayer);
   };
 
-  if (isRZ) {
-    // 20yd line at step -1 (y = FIELD_TOP + BAND_H * 6)
-    const y20 = FIELD_TOP + BAND_H * 6;
+  if (isEZ) {
+    const rzShift = isRZ ? BAND_H : 0;
+    const sh = pts => pts.map(([x, y]) => [x, y - rzShift]);
+
+    // 20yd line: Red Zone (step 0 -> *5) / GL (step -1 -> *6)
+    const y20 = FIELD_TOP + BAND_H * (isGL ? 6 : 5);
     drawYardDigit(NUM_X_L, y20 - 18.0, 2, false);
     drawDoubleRect(NUM_X_L, y20 + 18.0);
     drawDoubleRect(NUM_X_R, y20 - 18.0);
     drawYardDigit(NUM_X_R, y20 + 18.0, 2, true);
 
     // 3-yard PAT short line centered at M
-    elSvg("line", { x1: "585.53", y1: "307.11", x2: "602.47", y2: "307.11", stroke: "#000000", "stroke-width": 1.41 }, fieldLayer);
+    elSvg("line", { x1: "585.53", y1: (307.11 - rzShift).toFixed(2), x2: "602.47", y2: (307.11 - rzShift).toFixed(2), stroke: "#000000", "stroke-width": 1.41 }, fieldLayer);
 
     // Left "10" + directional triangle
-    drawSvgPoly([
+    drawSvgPoly(sh([
       [278.62, 415.77], [278.62, 421.41], [250.39, 421.41], [250.39, 427.06], [244.75, 427.06],
       [244.75, 410.12], [250.39, 410.12], [250.39, 415.77], [267.33, 415.77], [267.33, 410.12]
-    ]);
-    drawDoubleRect(NUM_X_L, 451.75);
-    drawSvgPoly([[270.86, 401.66], [262.39, 401.66], [266.62, 384.72]]);
+    ]));
+    drawDoubleRect(NUM_X_L, 451.75 - rzShift);
+    drawSvgPoly(sh([[270.86, 401.66], [262.39, 401.66], [266.62, 384.72]]));
 
     // Right "10" + directional triangle
-    drawDoubleRect(NUM_X_R, 415.77);
-    drawSvgPoly([
+    drawDoubleRect(NUM_X_R, 415.77 - rzShift);
+    drawSvgPoly(sh([
       [909.38, 451.75], [909.38, 446.11], [937.61, 446.11], [937.61, 440.46], [943.25, 440.46],
       [943.25, 457.39], [937.61, 457.39], [937.61, 451.75], [920.67, 451.75], [920.67, 457.39]
-    ]);
-    drawSvgPoly([[917.14, 401.66], [925.61, 401.66], [921.38, 384.72]]);
+    ]));
+    drawSvgPoly(sh([[917.14, 401.66], [925.61, 401.66], [921.38, 384.72]]));
 
     // Directional triangles for "20"
-    drawSvgPoly([[270.86, 576.67], [262.39, 576.67], [266.62, 559.73]]);
-    drawSvgPoly([[917.14, 576.67], [925.61, 576.67], [921.38, 559.73]]);
+    drawSvgPoly(sh([[270.86, 576.67], [262.39, 576.67], [266.62, 559.73]]));
+    drawSvgPoly(sh([[917.14, 576.67], [925.61, 576.67], [921.38, 559.73]]));
   } else {
     const yMarks = [
       { y: FIELD_TOP + BAND_H * 5, tens: 0 }, // OL line (00)
@@ -8873,7 +8892,24 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
     }
   }
 
-  const elements = Array.isArray(card.elements) ? card.elements : [];
+  const rzDy = (isRZ && Number(card.rzLayoutVer) !== 2) ? -BAND_H : 0;
+  const elements = (Array.isArray(card.elements) ? card.elements : []).map(el => {
+    if (!rzDy || !el) return el;
+    const copy = { ...el };
+    if (typeof copy.y === "number") copy.y = Number((copy.y + rzDy).toFixed(2));
+    if (Array.isArray(copy.points)) {
+      copy.points = copy.points.map(pt => {
+        if (!pt) return pt;
+        const pCopy = { ...pt };
+        if (typeof pCopy.y === "number") pCopy.y = Number((pCopy.y + rzDy).toFixed(2));
+        if (pCopy.cp && typeof pCopy.cp.y === "number") {
+          pCopy.cp = { ...pCopy.cp, y: Number((pCopy.cp.y + rzDy).toFixed(2)) };
+        }
+        return pCopy;
+      });
+    }
+    return copy;
+  });
   const zoneLayer = elSvg("g", {}, svg);
   const playerLayer = elSvg("g", {}, svg);
   const lineLayer = elSvg("g", {}, svg);

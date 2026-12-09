@@ -1899,10 +1899,11 @@
     <!-- Mirror -->
     <button class="btn" id="btnMirrorH" title="プレー全体を左右反転">↔ 左右反転</button>
 
-    <!-- Field Mode: Normal / Red Zone -->
-    <div class="seg-group" title="フィールド表示切替（Normal / Red Zone）">
+    <!-- Field Mode: Normal / Red Zone / Goal Line -->
+    <div class="seg-group" title="フィールド表示切替（Normal / Red Zone / Goal Line）">
       <button class="btn active" data-field-mode="normal">Normal</button>
       <button class="btn" data-field-mode="redzone">Red Zone</button>
+      <button class="btn" data-field-mode="gl">Goal Line</button>
     </div>
 
     <div class="sep" style="height:18px;"></div>
@@ -3889,11 +3890,37 @@
     return (card && Number(card.yardLine) === 10) ? 'redzone' : 'normal';
   }
 
+  function shiftCardElementsY(card, dy) {
+    if (!card || !dy || !Array.isArray(card.elements)) return;
+    card.elements.forEach(el => {
+      if (!el) return;
+      if (typeof el.y === 'number') el.y = Number((el.y + dy).toFixed(2));
+      if (Array.isArray(el.points)) {
+        el.points.forEach(pt => {
+          if (!pt) return;
+          if (typeof pt.y === 'number') pt.y = Number((pt.y + dy).toFixed(2));
+          if (pt.cp && typeof pt.cp.y === 'number') pt.cp.y = Number((pt.cp.y + dy).toFixed(2));
+        });
+      }
+    });
+  }
+
+  function migrateRedZoneCardToV2(card) {
+    if (!card || getCardFieldMode(card) !== 'redzone' || Number(card.rzLayoutVer) === 2) return card;
+    const dy = (card.offenseDir || 'up') === 'up' ? -BAND_H : BAND_H;
+    shiftCardElementsY(card, dy);
+    card.rzLayoutVer = 2;
+    return card;
+  }
+
   function renderFieldBackground(svg, card, forceBw = false) {
     const themeKey = forceBw ? 'bw' : (card.theme || 'bw');
     const th = THEMES[themeKey] || THEMES.bw;
     const isUp = (card.offenseDir || 'up') === 'up';
-    const isRedZone = getCardFieldMode(card) === 'redzone';
+    const fMode = getCardFieldMode(card);
+    const isRedZone = fMode === 'redzone';
+    const isGL = fMode === 'gl';
+    const isEndZoneMode = isRedZone || isGL;
     const losY = getLosY(card.offenseDir);
     const dirSign = isUp ? -1 : 1; // moving downfield from LOS
     const tickStep = BAND_H / 5;   // 1 yard = 18.05px
@@ -3963,8 +3990,8 @@
       }, bgGroup);
     };
 
-    // Normal: 7 five-yard bands (step = -2..4). Red Zone: 5 five-yard bands (step = -2..2), top 2 bands = End Zone!
-    const maxBandStep = isRedZone ? 2 : 4;
+    // Normal: 7 five-yard bands (step = -2..4). Red Zone: 6 bands (step = -2..3, 5yd EZ + 30yd). GL: 5 bands (step = -2..2, 10yd EZ + 25yd).
+    const maxBandStep = isGL ? 2 : (isRedZone ? 3 : 4);
     for (let step = -2; step <= maxBandStep; step++) {
       const yA = losY + step * BAND_H * dirSign;
       const yB = losY + (step + 1) * BAND_H * dirSign;
@@ -3999,8 +4026,8 @@
       }
     }
 
-    // Horizontal 5-yard lines (Normal: step -1..4 = 6 lines; Red Zone: step -1..3 = 5 lines, step 3 is Goal Line)
-    const maxLineStep = isRedZone ? 3 : 4;
+    // Horizontal 5-yard lines (Normal/Red Zone: step -1..4 = 6 lines; GL: step -1..3 = 5 lines)
+    const maxLineStep = isGL ? 3 : 4;
     for (let step = -1; step <= maxLineStep; step++) {
       const y = losY + step * BAND_H * dirSign;
       if (y <= FIELD_TOP + 1 || y >= FIELD_BOX_BOTTOM - 1) continue;
@@ -4011,7 +4038,7 @@
       }, bgGroup);
 
       // Short vertical cross-ticks at 5-yard intersections
-      const maxCrossStep = isRedZone ? 2 : 4;
+      const maxCrossStep = isGL ? 2 : (isRedZone ? 3 : 4);
       if (step >= -1 && step <= maxCrossStep) {
         for (const hx of [HASH_X.L, HASH_X.R]) {
           svgEl('line', {
@@ -4026,7 +4053,7 @@
       }
 
       // Normal mode: yard numbers at OL line (step 0 -> 00), 10yd (step 2 -> 10), 20yd (step 4 -> 20)
-      if (!isRedZone && (step === 0 || step === 2 || step === 4)) {
+      if (!isEndZoneMode && (step === 0 || step === 2 || step === 4)) {
         const tens = step === 0 ? 0 : (step === 2 ? 1 : 2);
         const tensOffY = tens === 1 ? 15.2 : 18.0;
         drawYardDigit(NUM_X_L, y - tensOffY, tens, false);
@@ -4035,8 +4062,8 @@
         drawYardDigit(NUM_X_R, y + tensOffY, tens, true);
       }
 
-      // Red Zone mode: 20yd line at step -1 (same font and size as Normal mode; numbers increase away from End Zone)
-      if (isRedZone && step === -1) {
+      // Red Zone (step 0) / GL (step -1): 20yd line
+      if ((isRedZone && step === 0) || (isGL && step === -1)) {
         drawYardDigit(NUM_X_L, y - 18.0, 2, false);
         drawNumberBox(NUM_X_L, y + 18.0);
         drawNumberBox(NUM_X_R, y - 18.0);
@@ -4044,34 +4071,37 @@
       }
     }
 
-    // Red Zone specific field markings (exact PlayMaker Pro PDF vector coordinates)
-    if (isRedZone) {
-      // 3-yard PAT short line centered at M (x = 585.53..602.47, y = 307.11)
-      const patY = flipY(307.11);
+    // Red Zone (5yd EZ, shifted up by BAND_H) & GL (10yd EZ, shift = 0) specific field markings
+    if (isEndZoneMode) {
+      const rzShift = isRedZone ? BAND_H : 0;
+      const sh = pts => pts.map(([x, y]) => [x, y - rzShift]);
+
+      // 3-yard PAT short line centered at M
+      const patY = flipY(307.11 - rzShift);
       svgEl('line', {
         x1: '585.53', y1: patY.toFixed(2), x2: '602.47', y2: patY.toFixed(2),
         stroke: th.hash, 'stroke-width': 1.41
       }, bgGroup);
 
       // Left "10" (rotated facing left sideline): Numeral "1" above 10yd line, "0" box below, triangle pointing to End Zone
-      drawSvgPoly([
+      drawSvgPoly(sh([
         [278.62, 415.77], [278.62, 421.41], [250.39, 421.41], [250.39, 427.06], [244.75, 427.06],
         [244.75, 410.12], [250.39, 410.12], [250.39, 415.77], [267.33, 415.77], [267.33, 410.12]
-      ]);
-      drawNumberBox(NUM_X_L, flipY(451.75));
-      drawSvgPoly([[270.86, 401.66], [262.39, 401.66], [266.62, 384.72]]);
+      ]));
+      drawNumberBox(NUM_X_L, flipY(451.75 - rzShift));
+      drawSvgPoly(sh([[270.86, 401.66], [262.39, 401.66], [266.62, 384.72]]));
 
       // Right "10" (rotated facing right sideline): "0" box above 10yd line, Numeral "1" below, triangle pointing to End Zone
-      drawNumberBox(NUM_X_R, flipY(415.77));
-      drawSvgPoly([
+      drawNumberBox(NUM_X_R, flipY(415.77 - rzShift));
+      drawSvgPoly(sh([
         [909.38, 451.75], [909.38, 446.11], [937.61, 446.11], [937.61, 440.46], [943.25, 440.46],
         [943.25, 457.39], [937.61, 457.39], [937.61, 451.75], [920.67, 451.75], [920.67, 457.39]
-      ]);
-      drawSvgPoly([[917.14, 401.66], [925.61, 401.66], [921.38, 384.72]]);
+      ]));
+      drawSvgPoly(sh([[917.14, 401.66], [925.61, 401.66], [921.38, 384.72]]));
 
       // Directional triangles for "20" pointing to End Zone (spaced clearly above "2" / "0")
-      drawSvgPoly([[270.86, 576.67], [262.39, 576.67], [266.62, 559.73]]);
-      drawSvgPoly([[917.14, 576.67], [925.61, 576.67], [921.38, 559.73]]);
+      drawSvgPoly(sh([[270.86, 576.67], [262.39, 576.67], [266.62, 559.73]]));
+      drawSvgPoly(sh([[917.14, 576.67], [925.61, 576.67], [921.38, 559.73]]));
     }
 
     // Bold black outer field frame border (exact PDF 2pt = 2.82px)
@@ -4085,6 +4115,9 @@
   let cachedBgNode = null;
 
   function renderCardToSvg(svg, card, opts = {}) {
+    if (card && getCardFieldMode(card) === 'redzone' && Number(card.rzLayoutVer) !== 2) {
+      migrateRedZoneCardToV2(card);
+    }
     const { interactive = false, forceBw = false } = opts;
     svg.setAttribute('viewBox', `0 0 ${VIEW_W} ${VIEW_H}`);
 
@@ -9248,13 +9281,26 @@
       btn.addEventListener('click', () => {
         const mode = btn.dataset.fieldMode;
         const card = getCard();
-        if (getCardFieldMode(card) === mode) return;
+        const prevMode = getCardFieldMode(card);
+        if (prevMode === mode) return;
         pushUndo();
+        const dirY = (card.offenseDir || 'up') === 'up' ? BAND_H : -BAND_H;
+        // Preserve exact Ball On yard position when toggling between Red Zone (5yd EZ) and GL (10yd EZ)
+        if (prevMode === 'redzone' && mode === 'gl') {
+          shiftCardElementsY(card, dirY);
+        } else if (prevMode === 'gl' && mode === 'redzone') {
+          shiftCardElementsY(card, -dirY);
+        }
         card.fieldMode = mode;
-        card.yardLine = mode === 'redzone' ? 10 : 20;
+        if (mode === 'redzone') card.rzLayoutVer = 2;
+        else delete card.rzLayoutVer;
+        card.yardLine = (mode === 'redzone' || mode === 'gl') ? 10 : 20;
         saveToStorage();
         renderAll();
-        showToast(mode === 'redzone' ? 'Red Zone（エンドゾーン表示）に切替' : 'Normal フィールドに切替');
+        const msg = mode === 'gl'
+          ? 'Goal Line（End Zone 10yd・25ydまで）に切替'
+          : (mode === 'redzone' ? 'Red Zone（End Zone 5yd・30ydまで）に切替' : 'Normal フィールドに切替');
+        showToast(msg);
       });
     });
 
@@ -10055,12 +10101,34 @@
     ].filter(Boolean).join(' / ');
   }
 
-  function inferRedZoneFromYardLn(yardLn) {
-    if (yardLn === undefined || yardLn === null || yardLn === '') return false;
+  function inferFieldModeFromYardLn(yardLn) {
+    if (yardLn === undefined || yardLn === null || yardLn === '') return 'normal';
     const y = Number(yardLn);
-    if (isNaN(y)) return false;
+    if (isNaN(y)) return 'normal';
     const toGoal = y < 0 ? 100 + y : y;
-    return toGoal >= 1 && toGoal <= 20;
+    if (toGoal >= 1 && toGoal <= 10) return 'gl';
+    if (toGoal >= 11 && toGoal <= 20) return 'redzone';
+    return 'normal';
+  }
+
+  function inferRedZoneFromYardLn(yardLn) {
+    const m = inferFieldModeFromYardLn(yardLn);
+    return m === 'redzone' || m === 'gl';
+  }
+
+  function resolveSavedFieldMode(saved, excelRow) {
+    const yl = (excelRow && excelRow.yard_ln !== undefined && excelRow.yard_ln !== null && excelRow.yard_ln !== '')
+      ? excelRow.yard_ln
+      : (saved && saved.yardLine);
+    const inferred = inferFieldModeFromYardLn(yl);
+    if (saved && saved.fieldMode) {
+      // Legacy redzone card (before v2): auto-classify 1-10yd as Goal Line (keeps 10yd EZ without shifting), 11-20yd as Red Zone
+      if (saved.fieldMode === 'redzone' && Number(saved.rzLayoutVer) !== 2 && inferred === 'gl') {
+        return 'gl';
+      }
+      return saved.fieldMode;
+    }
+    return inferred;
   }
 
   function getCardDrawingKey(card) {
@@ -10746,7 +10814,7 @@
       const freshTitle = buildExcelTitleLine(wsName, row);
       const hStr = String(row.hash || '').trim().toUpperCase();
       const excelHash = hStr.includes('L') ? 'L' : (hStr.includes('R') ? 'R' : 'M');
-      const autoRz = inferRedZoneFromYardLn(row.yard_ln);
+      const autoFieldMode = inferFieldModeFromYardLn(row.yard_ln);
 
       if (savedList.length > 0) {
         savedList.forEach((saved, sIdx) => {
@@ -10754,6 +10822,7 @@
           const totalPages = savedList.length;
           const pIdx = Number(saved.pageIdx) || (sIdx + 1);
           const pageSuffix = totalPages > 1 ? ` (${pIdx}/${totalPages})` : '';
+          const resolvedMode = resolveSavedFieldMode(saved, row);
           cards.push({
             id: saved.id,
             src,
@@ -10769,7 +10838,8 @@
             noteBoxRight: saved.noteBoxRight || null,
             hash: saved.hash || excelHash,
             offenseDir: saved.offenseDir || 'up',
-            fieldMode: saved.fieldMode || (autoRz ? 'redzone' : 'normal'),
+            fieldMode: resolvedMode,
+            rzLayoutVer: saved.rzLayoutVer || (resolvedMode === 'redzone' ? (saved.fieldMode === 'redzone' ? 1 : 2) : undefined),
             yardLine: Number(row.yard_ln) || 20,
             theme: 'bw',
             elements: deepClone(saved.elements),
@@ -10793,7 +10863,8 @@
           memo: '',
           hash: excelHash,
           offenseDir: 'up',
-          fieldMode: autoRz ? 'redzone' : 'normal',
+          fieldMode: autoFieldMode,
+          rzLayoutVer: autoFieldMode === 'redzone' ? 2 : undefined,
           yardLine: Number(row.yard_ln) || 20,
           theme: 'bw',
           elements: buildPdfStarterElements(),
@@ -10826,6 +10897,7 @@
         hash: d.hash || 'R',
         offenseDir: d.offenseDir || 'up',
         fieldMode: d.fieldMode || 'normal',
+        rzLayoutVer: d.rzLayoutVer || (d.fieldMode === 'redzone' ? 1 : undefined),
         yardLine: d.yardLine || 20,
         theme: 'bw',
         elements: Array.isArray(d.elements) ? deepClone(d.elements) : buildPdfStarterElements(),
@@ -10844,6 +10916,7 @@
       cards.push(c);
     }
 
+    cards.forEach(migrateRedZoneCardToV2);
     return cards;
   }
 
@@ -10898,7 +10971,7 @@
         : (r.formatted ? String(r.formatted).trim() : (srcKey || `#${scriptNo}`));
       const hStr = String((excelRow && excelRow.hash) || r.hash || '').trim().toUpperCase();
       const excelHash = hStr.includes('L') ? 'L' : (hStr.includes('R') ? 'R' : 'M');
-      const autoRz = excelRow ? inferRedZoneFromYardLn(excelRow.yard_ln) : false;
+      const autoFieldMode = excelRow ? inferFieldModeFromYardLn(excelRow.yard_ln) : 'normal';
 
       const extraCustomList = [];
       if (activeHistoryCustomDrawings && nk) {
@@ -10923,7 +10996,8 @@
             pageIdx: 1,
             hash: excelHash,
             offenseDir: 'up',
-            fieldMode: autoRz ? 'redzone' : 'normal',
+            fieldMode: autoFieldMode,
+            rzLayoutVer: autoFieldMode === 'redzone' ? 2 : undefined,
             yardLine: Number(excelRow && excelRow.yard_ln) || 20,
             elements: buildPdfStarterElements(),
             _onlyInCustom: false
@@ -10953,6 +11027,7 @@
               _isPlaceholder: false
             });
           } else {
+            const resolvedMode = resolveSavedFieldMode(saved, excelRow);
             cards.push({
               id: saved.id,
               src: srcKey || saved.src || '',
@@ -10968,7 +11043,8 @@
               noteBoxRight: saved.noteBoxRight || null,
               hash: saved.hash || excelHash,
               offenseDir: saved.offenseDir || 'up',
-              fieldMode: saved.fieldMode || (autoRz ? 'redzone' : 'normal'),
+              fieldMode: resolvedMode,
+              rzLayoutVer: saved.rzLayoutVer || (resolvedMode === 'redzone' ? (saved.fieldMode === 'redzone' ? 1 : 2) : undefined),
               yardLine: Number(excelRow && excelRow.yard_ln) || saved.yardLine || 20,
               theme: 'bw',
               elements: deepClone(saved.elements),
@@ -11007,7 +11083,8 @@
             memo: '',
             hash: excelHash,
             offenseDir: 'up',
-            fieldMode: autoRz ? 'redzone' : 'normal',
+            fieldMode: autoFieldMode,
+            rzLayoutVer: autoFieldMode === 'redzone' ? 2 : undefined,
             yardLine: Number(excelRow && excelRow.yard_ln) || 20,
             theme: 'bw',
             elements: buildPdfStarterElements(),
@@ -11019,6 +11096,7 @@
       }
     });
 
+    cards.forEach(migrateRedZoneCardToV2);
     return cards;
   }
 
