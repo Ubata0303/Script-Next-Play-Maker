@@ -6332,7 +6332,14 @@ window.pbResetHistoryDrawing = async function(histId, cardId, srcText) {
   if (!entry || !entry.customDrawings || !entry.customDrawings[cardId]) return;
   delete entry.customDrawings[cardId];
   if (typeof isCloudActive === "function" && isCloudActive()) {
-    cloudSaveHistoryEntry(entry);
+    try {
+      await CLOUD_STATE.db.collection("workspaces").doc(CLOUD_STATE.wsId)
+        .collection("history").doc(histId)
+        .update({ [`customDrawings.${cardId}`]: firebase.firestore.FieldValue.delete() });
+    } catch (err) {
+      console.error("Reset custom drawing error:", err);
+      alert("元の絵に戻す処理に失敗しました: " + (err.message || err));
+    }
   } else {
     savePracticeHistoryList(list);
   }
@@ -7322,8 +7329,11 @@ async function cloudSaveHistoryEntry(entry) {
   if (!isCloudActive()) return;
   beginCloudSync("⏳ 履歴保存中...");
   try {
+    // Never overwrite customDrawings from Workflow side so Draw edits can never be wiped out!
+    const safePayload = { ...entry };
+    delete safePayload.customDrawings;
     await CLOUD_STATE.db.collection("workspaces").doc(CLOUD_STATE.wsId)
-      .collection("history").doc(entry.id).set(entry);
+      .collection("history").doc(entry.id).set(safePayload, { merge: true });
     endCloudSync(false);
   } catch (err) {
     console.error("Cloud history save error:", err);

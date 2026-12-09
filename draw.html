@@ -11144,6 +11144,7 @@
       dirtyCards.forEach(({ card, json }) => lastSyncedCardJson.set(card.id, json));
     } catch (err) {
       console.warn('Cloud sync error:', err);
+      showToast('⚠️ クラウド保存に失敗しました: ' + (err.message || '通信を確認してください'));
     }
   }
 
@@ -11543,6 +11544,11 @@
   }
 
   window.addEventListener('beforeunload', () => {
+    if (cloudSyncTimer) {
+      clearTimeout(cloudSyncTimer);
+      cloudSyncTimer = null;
+      flushCloudSync();
+    }
     if (activeWsId && fbDb && cloudUser) {
       fbDb.collection('workspaces').doc(activeWsId).collection('presence').doc(CLIENT_ID).delete().catch(() => {});
     }
