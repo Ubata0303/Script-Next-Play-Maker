@@ -1,0 +1,632 @@
+/* ==========================================================================
+   SCOUT WORKFLOW - MASTER SCOUTING REPORT BRIDGE & FIREBASE MOBILE PUBLISHER
+   Embeds original Tendency sumaho (viewer/) pages 1:1 without changing UI/UX
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  const MASTER_CHUNK_SIZE = 550000;
+  const PASS_REMEMBER_KEY = "scout_master_publish_pw_v1";
+
+  const TAB_URLS = {
+    tendency: "viewer/index.html?view=tendency&embed=1",
+    passzone: "viewer/passzone.html?embed=1",
+    diagram:  "viewer/play.html?embed=1",
+    member:   "viewer/member.html?embed=1",
+    cadence:  "viewer/cadence.html?embed=1"
+  };
+
+  const MASTER_STATE = {
+    activeTab: "dashboard",
+    targetGames: new Set(), // empty = all imported games
+    extra: null,            // { teamName, memberList, cadence, cadencePages }
+    loadedWsId: null,
+    cachedBridgePayload: null,
+    cachedBridgeSig: ""
+  };
+
+  function esc(s) {
+    return String(s ?? "").replace(/[&<>"']/g, c => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[c]));
+  }
+
+  function toB64(bytes) {
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(bin);
+  }
+
+  function strToB64Utf8(str) {
+    return toB64(new TextEncoder().encode(str));
+  }
+
+  function getAllOffensePlays() {
+    if (typeof RAW_DATA === "undefined" || !Array.isArray(RAW_DATA)) return [];
+    return RAW_DATA.filter(p => !p.odk || String(p.odk).toUpperCase() === "O");
+  }
+
+  function getTargetPlays() {
+    const all = getAllOffensePlays();
+    if (!MASTER_STATE.targetGames.size) return all;
+    return all.filter(p => MASTER_STATE.targetGames.has(p.game));
+  }
+
+  function getImportedGames() {
+    return [...new Set(getAllOffensePlays().map(p => p.game).filter(Boolean))].sort();
+  }
+
+  function getWorkspaceName() {
+    try {
+      if (typeof CLOUD_STATE !== "undefined" && CLOUD_STATE.wsId && Array.isArray(CLOUD_STATE.workspaces)) {
+        const ws = CLOUD_STATE.workspaces.find(w => w.id === CLOUD_STATE.wsId);
+        if (ws && ws.name) return ws.name;
+      }
+    } catch (_) {}
+    return (MASTER_STATE.extra && MASTER_STATE.extra.teamName) || "Scouting Report";
+  }
+
+  function getAllLiveDrawings() {
+    if (typeof DRAWING_STORE !== "undefined" && Array.isArray(DRAWING_STORE.list)) {
+      return DRAWING_STORE.list;
+    }
+    return [];
+  }
+
+  function getTargetDrawings() {
+    const all = getAllLiveDrawings();
+    if (!MASTER_STATE.targetGames.size) return all;
+    return all.filter(d => {
+      const g = d.game || (d.src ? String(d.src).replace(/\s*#\s*\d+.*$/, "").trim() : "");
+      return MASTER_STATE.targetGames.has(g);
+    });
+  }
+
+  /* ==================== BUILD 100% COMPATIBLE TENDENCY BREAKER PAYLOAD ==================== */
+  function buildXlsxFileEntries(plays, teamName) {
+    if (!plays.length || typeof XLSX === "undefined") return [];
+    // Group by game so Tendency Breaker's per-game analysis works identically
+    const byGame = new Map();
+    plays.forEach(p => {
+      const g = p.game || "Game";
+      if (!byGame.has(g)) byGame.set(g, []);
+      byGame.get(g).push({
+        "OF PLAY#": p.play != null ? p.play : "",
+        "ODK": p.odk || "O",
+        "DN": p.dn != null ? p.dn : "",
+        "DIST": p.dist != null ? p.dist : "",
+        "BALL ON": p.yard_ln != null ? p.yard_ln : "",
+        "HASH": p.hash || "",
+        "PERSONNEL": p.personnel || "",
+        "OFF FORM": p.raw_form || p.form || "",
+        "MOTION": p.motion || "",
+        "OFF PLAY": p.off_play || "",
+        "PLAY TYPE": p.type || "",
+        "PLAY TYPE(D)": p.play_type_d || p.type || "",
+        "GN/LS": p.gain != null ? p.gain : 0,
+        "ZONE": p.pass_zone != null ? p.pass_zone : "",
+        "OPP TEAM": g
+      });
+    });
+
+    const entries = [];
+    byGame.forEach((rows, gName) => {
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Sheet1");
+      const out = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+      entries.push({
+        name: `${gName}.xlsx`,
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        b64: toB64(new Uint8Array(out))
+      });
+    });
+    return entries;
+  }
+
+  function buildPlayDiagramsFromDraw(drawings, plays) {
+    if (!drawings.length || typeof renderScoutDrawingSvg !== "function") return [];
+    const playByNorm = new Map();
+    plays.forEach(p => {
+      const nk = typeof normalizeDrawingKey === "function" ? normalizeDrawingKey(p.src || "") : String(p.src || "").toLowerCase();
+      if (nk && !playByNorm.has(nk)) playByNorm.set(nk, p);
+    });
+
+    const serializer = new XMLSerializer();
+    const out = [];
+    drawings.forEach((d, idx) => {
+      if (!d || !Array.isArray(d.elements)) return;
+      const gName = d.game || (d.src ? String(d.src).replace(/\s*#\s*\d+.*$/, "").trim() : "");
+      const nk = typeof normalizeDrawingKey === "function" ? normalizeDrawingKey(d.src || "") : String(d.src || "").toLowerCase();
+      const pr = nk ? playByNorm.get(nk) : null;
+      const playNum = String(d.playNum || (pr ? pr.play : "") || (idx + 1)).replace(/^#/, "");
+      const dn = pr && pr.dn != null ? String(pr.dn) : "";
+      const dist = pr && pr.dist != null ? String(pr.dist) : "";
+      const downDist = (dn && dist) ? `${dn}-${dist}` : (d.situation || "");
+      const freshTitle = typeof buildFreshDrawingTitle === "function"
+        ? buildFreshDrawingTitle(d.src || "", d)
+        : (d.titleLine || d.src || "");
+
+      const svg = renderScoutDrawingSvg(d, freshTitle);
+      svg.setAttribute("width", "1188");
+      svg.setAttribute("height", "840");
+      const svgStr = serializer.serializeToString(svg);
+      const dataUrl = "data:image/svg+xml;base64," + strToB64Utf8(svgStr);
+
+      out.push({
+        id: d.id || `draw_${idx}`,
+        gameName: gName,
+        playNum: playNum,
+        page: Number(d.pageIdx) || 1,
+        down: dn,
+        distance: dist,
+        downDist: downDist,
+        hash: (pr && pr.hash) || d.hash || "",
+        personnel: (pr && pr.personnel) || "",
+        formation: (pr && (pr.raw_form || pr.form)) || "",
+        playName: (pr && pr.off_play) || d.offenseCall || d.src || "PLAY",
+        headerText: freshTitle,
+        cropNormalized: true,
+        image: dataUrl
+      });
+    });
+
+    out.sort((a, b) =>
+      (a.gameName || "").localeCompare(b.gameName || "") ||
+      (parseInt(a.playNum, 10) || 0) - (parseInt(b.playNum, 10) || 0) ||
+      (a.page || 1) - (b.page || 1)
+    );
+    return out;
+  }
+
+  function buildUnifiedPayload(titleOverride) {
+    const plays = getTargetPlays();
+    const drawings = getTargetDrawings();
+    const teamName = titleOverride || getWorkspaceName();
+    const sig = `${teamName}|${plays.length}|${[...MASTER_STATE.targetGames].sort().join(",")}|${drawings.length}|${MASTER_STATE.extra ? JSON.stringify(MASTER_STATE.extra).length : 0}`;
+    if (MASTER_STATE.cachedBridgePayload && MASTER_STATE.cachedBridgeSig === sig) {
+      return MASTER_STATE.cachedBridgePayload;
+    }
+
+    const files = buildXlsxFileEntries(plays, teamName);
+    const playDiagrams = buildPlayDiagramsFromDraw(drawings, plays);
+    const baseExtra = MASTER_STATE.extra || {};
+    const scoutingExtra = {
+      _fromMaster: true,
+      teamName: teamName,
+      memberList: baseExtra.memberList || null,
+      cadence: baseExtra.cadence || null,
+      cadencePages: Array.isArray(baseExtra.cadencePages) ? baseExtra.cadencePages : [],
+      playDiagrams: playDiagrams
+    };
+
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      files: files,
+      scoutingExtra: scoutingExtra
+    };
+    MASTER_STATE.cachedBridgePayload = payload;
+    MASTER_STATE.cachedBridgeSig = sig;
+    window.__SCOUT_MASTER_BRIDGE_DATA = payload;
+    return payload;
+  }
+
+  function invalidateBridgeCache() {
+    MASTER_STATE.cachedBridgePayload = null;
+    MASTER_STATE.cachedBridgeSig = "";
+  }
+
+  // Respond to iframe postMessage requests (works on both https:// and file://)
+  window.addEventListener("message", ev => {
+    if (ev && ev.data && ev.data.type === "SCOUT_MASTER_REQ_DATA" && ev.source) {
+      try {
+        const payload = buildUnifiedPayload();
+        ev.source.postMessage({ type: "SCOUT_MASTER_DATA", payload }, "*");
+      } catch (e) {
+        console.warn("postMessage bridge error:", e);
+      }
+    }
+  });
+
+  /* ==================== 1. TARGET GAME SELECTOR ==================== */
+  function renderTargetGamesBar() {
+    const box = document.getElementById("masterTargetGamesBox");
+    if (!box) return;
+    const games = getImportedGames();
+    [...MASTER_STATE.targetGames].forEach(g => { if (!games.includes(g)) MASTER_STATE.targetGames.delete(g); });
+
+    if (!games.length) {
+      box.innerHTML = '<span style="font-size:12px;color:#94A3B8;">Excelをインポートすると試合が表示されます</span>';
+      return;
+    }
+    const allSelected = MASTER_STATE.targetGames.size === 0;
+    let html = `<button type="button" class="pill ${allSelected ? "active" : ""}" data-mgame="__ALL__">全試合 (${games.length})</button>`;
+    games.forEach(g => {
+      const on = MASTER_STATE.targetGames.has(g);
+      html += `<button type="button" class="pill ${on ? "active" : ""}" data-mgame="${esc(g)}">${esc(g)}</button>`;
+    });
+    box.innerHTML = html;
+    box.querySelectorAll("button[data-mgame]").forEach(btn => {
+      btn.onclick = () => {
+        const val = btn.dataset.mgame;
+        if (val === "__ALL__") {
+          MASTER_STATE.targetGames.clear();
+        } else {
+          if (MASTER_STATE.targetGames.has(val)) MASTER_STATE.targetGames.delete(val);
+          else MASTER_STATE.targetGames.add(val);
+        }
+        invalidateBridgeCache();
+        if (typeof FILTER_STATE !== "undefined" && FILTER_STATE.games) {
+          FILTER_STATE.games.clear();
+          MASTER_STATE.targetGames.forEach(g => FILTER_STATE.games.add(g));
+          if (typeof createGamePills === "function") createGamePills();
+          if (typeof refreshView === "function") refreshView();
+        }
+        renderTargetGamesBar();
+        if (MASTER_STATE.activeTab !== "dashboard") renderEmbeddedTab(MASTER_STATE.activeTab, true);
+      };
+    });
+  }
+
+  /* ==================== 2. MASTER SUB-TAB SWITCHING (1:1 IFRAME EMBED) ==================== */
+  const PANEL_IDS = {
+    dashboard: "masterPanelDashboard",
+    tendency:  "masterPanelTendency",
+    passzone:  "masterPanelPassZone",
+    diagram:   "masterPanelDiagram",
+    member:    "masterPanelMember",
+    cadence:   "masterPanelCadence"
+  };
+
+  function renderEmbeddedTab(tabKey, forceReload = false) {
+    const panelId = PANEL_IDS[tabKey];
+    const url = TAB_URLS[tabKey];
+    const panel = document.getElementById(panelId);
+    if (!panel || !url) return;
+
+    // Prepare payload before loading iframe
+    buildUnifiedPayload();
+
+    const existing = panel.querySelector("iframe");
+    if (existing && !forceReload && existing.dataset.sig === MASTER_STATE.cachedBridgeSig) {
+      return;
+    }
+    const bust = Date.now();
+    const sep = url.includes("?") ? "&" : "?";
+    panel.innerHTML = `
+      <div style="background:#fff;border:1px solid #E2E8F0;border-radius:14px;overflow:hidden;box-shadow:0 2px 10px rgba(15,23,42,0.05);">
+        <iframe src="${url}${sep}_t=${bust}" data-sig="${esc(MASTER_STATE.cachedBridgeSig)}" style="width:100%;height:82vh;min-height:680px;border:none;display:block;background:#F8FAFC;"></iframe>
+      </div>
+    `;
+  }
+
+  window.switchMasterTab = function (tabName) {
+    MASTER_STATE.activeTab = tabName || "dashboard";
+    document.querySelectorAll(".master-tab-btn").forEach(b => {
+      b.classList.toggle("active", b.dataset.mtab === MASTER_STATE.activeTab);
+    });
+    Object.entries(PANEL_IDS).forEach(([k, id]) => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = (k === MASTER_STATE.activeTab) ? "block" : "none";
+    });
+    renderTargetGamesBar();
+    if (MASTER_STATE.activeTab !== "dashboard") {
+      renderEmbeddedTab(MASTER_STATE.activeTab, false);
+    }
+  };
+
+  /* ==================== 3. MEMBER / CADENCE PDF IMPORT & CLOUD SYNC ==================== */
+  function updateExtraPdfStatusUI() {
+    const panel = document.getElementById("extraPdfStatusPanel");
+    const dot = document.getElementById("extraPdfColorDot");
+    const sum = document.getElementById("extraPdfSummary");
+    const det = document.getElementById("extraPdfDetail");
+    if (!panel) return;
+    const ex = MASTER_STATE.extra;
+    if (!ex || (!ex.memberList && !ex.cadence)) {
+      panel.style.display = "none";
+      return;
+    }
+    const ml = ex.memberList || {};
+    const offCnt = Array.isArray(ml.offRows) ? ml.offRows.reduce((s, r) => s + (Array.isArray(r) ? r.length : 0), 0) : 0;
+    const fourthCnt = (Array.isArray(ml.fgMembers) ? ml.fgMembers.length : 0) + (Array.isArray(ml.pcMembers) ? ml.pcMembers.length : 0);
+    const cadCnt = Array.isArray(ex.cadencePages) ? ex.cadencePages.length : (ex.cadence ? 1 : 0);
+    if (dot) dot.style.background = ml.numColor || "#0432FF";
+    if (sum) sum.textContent = `✅ Member List / Cadence 読込済${ex.teamName ? `（${ex.teamName}）` : ""}`;
+    if (det) det.textContent = `OFFメンバー: ${offCnt}名 ／ 4th Down: ${fourthCnt}名 ／ Cadence: ${cadCnt}ページ`;
+    panel.style.display = "block";
+  }
+
+  async function saveExtraToCloud(extraObj) {
+    try { localStorage.setItem("scout_master_extra_local", extraObj ? JSON.stringify(extraObj) : ""); } catch (_) {}
+    if (typeof isCloudActive !== "function" || !isCloudActive()) return;
+    const wsId = CLOUD_STATE.wsId;
+    const wsRef = CLOUD_STATE.db.collection("workspaces").doc(wsId);
+    if (typeof beginCloudSync === "function") beginCloudSync("⏳ Member/Cadence保存中...");
+    try {
+      if (typeof deleteChunksByPrefix === "function") await deleteChunksByPrefix(wsRef, "extra_");
+      if (!extraObj) {
+        await wsRef.set({ extraMeta: null, updatedAt: Date.now() }, { merge: true });
+      } else {
+        const jsonStr = JSON.stringify(extraObj);
+        const chunkCount = await writeChunkedString(wsRef, "extra", jsonStr);
+        await wsRef.set({
+          extraMeta: { chunkCount, storedBytes: new Blob([jsonStr]).size, updatedAt: Date.now() },
+          updatedAt: Date.now()
+        }, { merge: true });
+      }
+      if (typeof endCloudSync === "function") endCloudSync(false);
+    } catch (err) {
+      console.error("saveExtraToCloud error:", err);
+      if (typeof endCloudSync === "function") endCloudSync(true);
+    }
+  }
+
+  async function loadExtraFromCloudForCurrentWs() {
+    if (typeof isCloudActive !== "function" || !isCloudActive()) {
+      try {
+        const raw = localStorage.getItem("scout_master_extra_local");
+        MASTER_STATE.extra = raw ? JSON.parse(raw) : null;
+      } catch (_) { MASTER_STATE.extra = null; }
+      invalidateBridgeCache();
+      updateExtraPdfStatusUI();
+      return;
+    }
+    const wsId = CLOUD_STATE.wsId;
+    if (!wsId) return;
+    MASTER_STATE.loadedWsId = wsId;
+    try {
+      const wsRef = CLOUD_STATE.db.collection("workspaces").doc(wsId);
+      const snap = await wsRef.get();
+      const meta = snap.exists ? (snap.data() || {}) : {};
+      if (meta.extraMeta && meta.extraMeta.chunkCount > 0) {
+        const jsonStr = await readChunkedString(wsRef, "extra", meta.extraMeta.chunkCount);
+        MASTER_STATE.extra = JSON.parse(jsonStr);
+      } else {
+        MASTER_STATE.extra = null;
+      }
+      invalidateBridgeCache();
+      updateExtraPdfStatusUI();
+      if (MASTER_STATE.activeTab !== "dashboard") renderEmbeddedTab(MASTER_STATE.activeTab, true);
+    } catch (err) {
+      console.warn("loadExtraFromCloud error:", err);
+    }
+  }
+
+  async function handleExtraPdfFile(file) {
+    if (!file) return;
+    if (!window.TBScoutingExtra || typeof window.TBScoutingExtra.importFromPdfFile !== "function") {
+      alert("PDF解析モジュールを読み込み中です。数秒後に再度お試しください。");
+      return;
+    }
+    const dz = document.getElementById("extraPdfDropZone");
+    const origTitle = dz ? dz.querySelector(".drop-title")?.textContent : "";
+    if (dz && dz.querySelector(".drop-title")) dz.querySelector(".drop-title").textContent = "⏳ PDFを解析中（文字色・メンバー・Cadence抽出）...";
+    try {
+      await window.TBScoutingExtra.importFromPdfFile(file);
+      const latest = window.TBScoutingExtra.getExtraData();
+      MASTER_STATE.extra = {
+        teamName: latest.teamName || getWorkspaceName(),
+        memberList: latest.memberList || null,
+        cadence: latest.cadence || null,
+        cadencePages: Array.isArray(latest.cadencePages) ? latest.cadencePages : []
+      };
+      invalidateBridgeCache();
+      updateExtraPdfStatusUI();
+      await saveExtraToCloud(MASTER_STATE.extra);
+      if (MASTER_STATE.activeTab !== "dashboard") renderEmbeddedTab(MASTER_STATE.activeTab, true);
+      alert("Member List / Cadence の取り込みが完了しました！\n（2. スカウティングレポートの「Member List」「Cadence」タブで確認できます）");
+    } catch (err) {
+      console.error("Extra PDF import error:", err);
+      alert("PDFの解析に失敗しました: " + (err.message || err));
+    } finally {
+      if (dz && dz.querySelector(".drop-title") && origTitle) dz.querySelector(".drop-title").textContent = origTitle;
+    }
+  }
+
+  /* ==================== 4. AES-GCM ENCRYPTION & FIREBASE PUBLISH ==================== */
+  async function encryptPayload(obj, password) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const iterations = 100000;
+    const mat = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+    const key = await crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
+      mat, { name: "AES-GCM", length: 256 }, false, ["encrypt"]
+    );
+    const plain = new TextEncoder().encode(JSON.stringify(obj));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain));
+    return { version: 2, enc: true, salt: toB64(salt), iv: toB64(iv), iterations, ciphertext: toB64(ct) };
+  }
+
+  window.openMobilePublishModal = function () {
+    const plays = getTargetPlays();
+    if (!plays.length) {
+      alert("配信するExcelデータがありません。先に1.インポート画面でExcelを取り込んでください。");
+      return;
+    }
+    if (typeof CLOUD_STATE === "undefined" || !CLOUD_STATE.db || !CLOUD_STATE.user) {
+      alert("スマホ配信にはFirebaseへのログインが必要です。");
+      return;
+    }
+
+    const drawings = getTargetDrawings();
+    const games = [...new Set(plays.map(p => p.game).filter(Boolean))].sort();
+    const wsName = getWorkspaceName();
+    let savedPw = "";
+    try { savedPw = localStorage.getItem(PASS_REMEMBER_KEY) || ""; } catch (_) {}
+
+    const ov = document.createElement("div");
+    ov.id = "mobilePublishOverlay";
+    ov.style.cssText = "position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,0.65);display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(2px);";
+    ov.innerHTML = `
+      <div style="background:#fff;border-radius:16px;padding:22px 24px;width:min(460px,95vw);box-shadow:0 24px 60px rgba(15,23,42,0.3);color:#0F172A;" onclick="event.stopPropagation();">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <h3 style="margin:0;font-size:17px;font-weight:800;">📱 スマホ版へワンクリック配信</h3>
+          <button type="button" id="pubCloseBtn" style="border:none;background:#F1F5F9;border-radius:8px;width:30px;height:30px;cursor:pointer;font-weight:800;">✕</button>
+        </div>
+        <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:11px 13px;font-size:12.5px;line-height:1.6;margin-bottom:14px;">
+          <div><strong>配信チーム名:</strong> ${esc(wsName)}</div>
+          <div><strong>対象試合 (${games.length}試合):</strong> ${esc(games.join(" / "))}</div>
+          <div><strong>データ内訳:</strong> ${plays.length}スナップ ／ Draw作図 ${drawings.length}枚 ／ Member・Cadence ${MASTER_STATE.extra ? "あり" : "なし"}</div>
+        </div>
+        <div style="margin-bottom:12px;">
+          <label style="display:block;font-size:12px;font-weight:700;color:#334155;margin-bottom:4px;">配信タイトル</label>
+          <input type="text" id="pubTeamTitle" value="${esc(wsName)}" style="width:100%;padding:9px 11px;border:1px solid #CBD5E1;border-radius:8px;font-size:13.5px;font-weight:700;">
+        </div>
+        <div style="margin-bottom:10px;">
+          <label style="display:block;font-size:12px;font-weight:700;color:#334155;margin-bottom:4px;">選手用 合言葉パスワード（6文字以上・暗号化保護）</label>
+          <input type="password" id="pubPassInput" value="${esc(savedPw)}" placeholder="選手に共有する合言葉を入力" style="width:100%;padding:9px 11px;border:1px solid #CBD5E1;border-radius:8px;font-size:14px;">
+          <label style="display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-size:11.5px;color:#475569;cursor:pointer;">
+            <input type="checkbox" id="pubRememberPw" ${savedPw ? "checked" : ""}> このPCにパスワードを記憶（次回ワンクリック）
+          </label>
+        </div>
+        <div id="pubErrMsg" style="display:none;color:#DC2626;font-size:12px;font-weight:700;margin-bottom:10px;"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+          <button type="button" id="pubCancelBtn" class="sc-btn-ghost" style="padding:8px 14px;">キャンセル</button>
+          <button type="button" id="pubRunBtn" class="sc-btn-primary" style="padding:8px 18px;background:#059669;">🚀 今すぐスマホへ配信</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(ov);
+    const close = () => ov.remove();
+    ov.onclick = close;
+    document.getElementById("pubCloseBtn").onclick = close;
+    document.getElementById("pubCancelBtn").onclick = close;
+
+    document.getElementById("pubRunBtn").onclick = async () => {
+      const title = (document.getElementById("pubTeamTitle").value || "").trim() || wsName;
+      const pw = (document.getElementById("pubPassInput").value || "").trim();
+      const rem = document.getElementById("pubRememberPw").checked;
+      const errEl = document.getElementById("pubErrMsg");
+      const btn = document.getElementById("pubRunBtn");
+
+      if (pw.length < 6) {
+        errEl.textContent = "パスワードは6文字以上で入力してください。";
+        errEl.style.display = "block";
+        return;
+      }
+      errEl.style.display = "none";
+      btn.disabled = true;
+      btn.textContent = "⏳ 暗号化＆配信中...";
+
+      try {
+        if (rem) { try { localStorage.setItem(PASS_REMEMBER_KEY, pw); } catch (_) {} }
+        else { try { localStorage.removeItem(PASS_REMEMBER_KEY); } catch (_) {} }
+
+        invalidateBridgeCache();
+        const payload = buildUnifiedPayload(title);
+        const encrypted = await encryptPayload(payload, pw);
+        const encStr = JSON.stringify(encrypted);
+        const chunks = [];
+        for (let i = 0; i < encStr.length; i += MASTER_CHUNK_SIZE) {
+          chunks.push(encStr.slice(i, i + MASTER_CHUNK_SIZE));
+        }
+
+        const pubRef = CLOUD_STATE.db.collection("published").doc("latest");
+        const oldChunks = await pubRef.collection("chunks").get();
+        if (oldChunks.docs.length) {
+          const batch = CLOUD_STATE.db.batch();
+          oldChunks.docs.forEach(d => batch.delete(d.ref));
+          await batch.commit();
+        }
+        await Promise.all(chunks.map((c, i) => pubRef.collection("chunks").doc(`c_${i}`).set({ data: c })));
+        await pubRef.set({
+          teamName: title,
+          chunkCount: chunks.length,
+          playCount: plays.length,
+          drawingCount: drawings.length,
+          games,
+          hasExtra: !!MASTER_STATE.extra,
+          updatedAt: Date.now(),
+          publishedAt: payload.exportedAt
+        });
+
+        const viewerUrl = new URL("viewer/livereport.html", location.href).href;
+        close();
+        if (confirm(`✅ スマホ版への配信が完了しました！（${title} / ${plays.length}スナップ・図面${drawings.length}枚）\n\nスマホ版URL:\n${viewerUrl}\n\n「OK」を押すとスマホ版URLをクリップボードにコピーします。`)) {
+          try { await navigator.clipboard.writeText(viewerUrl); } catch (_) {}
+        }
+      } catch (err) {
+        console.error("Mobile publish error:", err);
+        errEl.textContent = "配信エラー: " + (err.message || err);
+        errEl.style.display = "block";
+        btn.disabled = false;
+        btn.textContent = "🚀 今すぐスマホへ配信";
+      }
+    };
+  };
+
+  /* ==================== 5. INITIALIZATION & HOOKS ==================== */
+  function bindMasterEvents() {
+    const dz = document.getElementById("extraPdfDropZone");
+    const inp = document.getElementById("extraPdfInput");
+    const clearBtn = document.getElementById("btnClearExtraPdf");
+
+    if (dz && inp) {
+      dz.onclick = () => inp.click();
+      inp.onchange = e => {
+        if (e.target.files && e.target.files[0]) handleExtraPdfFile(e.target.files[0]);
+        inp.value = "";
+      };
+      ["dragenter", "dragover"].forEach(evt => {
+        dz.addEventListener(evt, e => { e.preventDefault(); dz.classList.add("dragover"); });
+      });
+      ["dragleave", "drop"].forEach(evt => {
+        dz.addEventListener(evt, e => { e.preventDefault(); dz.classList.remove("dragover"); });
+      });
+      dz.addEventListener("drop", e => {
+        if (e.dataTransfer.files && e.dataTransfer.files[0]) handleExtraPdfFile(e.dataTransfer.files[0]);
+      });
+    }
+    if (clearBtn) {
+      clearBtn.onclick = async () => {
+        if (!confirm("取り込んだ Member List / Cadence データをクリアしますか？")) return;
+        MASTER_STATE.extra = null;
+        invalidateBridgeCache();
+        if (window.TBScoutingExtra && window.TBScoutingExtra.resetExtraData) window.TBScoutingExtra.resetExtraData();
+        updateExtraPdfStatusUI();
+        await saveExtraToCloud(null);
+        if (MASTER_STATE.activeTab !== "dashboard") renderEmbeddedTab(MASTER_STATE.activeTab, true);
+      };
+    }
+
+    if (typeof window.setupDataset === "function" && !window.__masterHookedSetup) {
+      window.__masterHookedSetup = true;
+      const origSetup = window.setupDataset;
+      window.setupDataset = function (...args) {
+        const res = origSetup.apply(this, args);
+        invalidateBridgeCache();
+        renderTargetGamesBar();
+        if (MASTER_STATE.activeTab !== "dashboard") renderEmbeddedTab(MASTER_STATE.activeTab, true);
+        return res;
+      };
+    }
+    if (typeof window.setDrawingStoreList === "function" && !window.__masterHookedDraw) {
+      window.__masterHookedDraw = true;
+      const origSetDraw = window.setDrawingStoreList;
+      window.setDrawingStoreList = function (...args) {
+        const res = origSetDraw.apply(this, args);
+        invalidateBridgeCache();
+        if (MASTER_STATE.activeTab === "diagram") renderEmbeddedTab("diagram", true);
+        return res;
+      };
+    }
+
+    setInterval(() => {
+      if (typeof CLOUD_STATE !== "undefined" && CLOUD_STATE.wsId && CLOUD_STATE.wsId !== MASTER_STATE.loadedWsId && CLOUD_STATE.user) {
+        loadExtraFromCloudForCurrentWs();
+      }
+    }, 1200);
+
+    renderTargetGamesBar();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bindMasterEvents);
+  } else {
+    bindMasterEvents();
+  }
+})();

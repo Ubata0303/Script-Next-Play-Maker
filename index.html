@@ -14,6 +14,8 @@
   <script async src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
   <script async src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" onload="if(typeof pdfjsLib!=='undefined'){pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';if(typeof PDF_STORE!=='undefined'&&Array.isArray(PDF_STORE.files)){PDF_STORE.files.forEach(function(e){if(e&&e.error==='PDF.js未読込'&&typeof indexPdfFile==='function')indexPdfFile(e);});}}"></script>
   <script async src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script defer src="scouting-extra.js"></script>
+  <script defer src="master-report.js"></script>
   <style>
     :root {
       --bg: #F8FAFC;
@@ -2194,6 +2196,58 @@
       flex-shrink: 0;
     }
 
+    .master-bar {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 14px;
+      padding: 14px 16px;
+      margin-bottom: 18px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+    .master-bar-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-bottom: 12px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid #E2E8F0;
+    }
+    .master-tabs {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .master-tab-btn {
+      appearance: none;
+      border: 1px solid #CBD5E1;
+      background: #F8FAFC;
+      color: #334155;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 7px 14px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .master-tab-btn:hover { background: #EFF6FF; border-color: #93C5FD; color: #1D4ED8; }
+    .master-tab-btn.active { background: #0F172A; border-color: #0F172A; color: #FFFFFF; }
+    .master-publish-btn {
+      appearance: none;
+      border: none;
+      background: linear-gradient(135deg, #059669, #10B981);
+      color: #FFFFFF;
+      font-size: 13px;
+      font-weight: 800;
+      padding: 8px 16px;
+      border-radius: 10px;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(16, 185, 129, 0.28);
+      white-space: nowrap;
+    }
+    .master-publish-btn:hover { filter: brightness(1.06); }
+
     @media print {
       .global-nav, .no-print, .sc-actions, .pdf-modal-overlay, .fb-login-overlay { display: none !important; }
       body { background: #FFFFFF; padding: 0; }
@@ -2211,7 +2265,7 @@
     <div class="nav-brand" id="navLogo">Scout Workflow</div>
     <div class="nav-links">
       <a class="nav-item active" id="tabImport"><span class="dot"></span>1. インポート</a>
-      <a class="nav-item" id="tabReport">2. ライブレポート</a>
+      <a class="nav-item" id="tabReport">2. スカウティングレポート</a>
       <a class="nav-item" id="tabWalkthrough" title="Walkthrough用スクリプト">3. Walkthrough用</a>
       <a class="nav-item" id="tabScript" title="練習用スクリプト">4. 練習用</a>
       <a class="nav-item" id="tabDrawApp" title="お絵描きアプリ（プレー作図）へ移動">5. プレー作図 ↗</a>
@@ -2243,7 +2297,7 @@
         <h1 class="import-title">Excelファイルをインポート</h1>
         <p class="import-desc">
           Hudlからエクスポートした <code>.xlsx</code> ファイルをここで取り込めます。<br>
-          取り込んだデータは「2. ライブレポート」「3. Walkthrough用」「4. 練習用」に反映され、図面は「5. プレー作図」と自動連動します。
+          取り込んだデータは「2. スカウティングレポート」「3. Walkthrough用」「4. 練習用」に反映され、図面は「5. プレー作図」と自動連動します。
         </p>
       </div>
 
@@ -2274,9 +2328,33 @@
         <div class="opp-tags" id="oppTags"></div>
 
         <button class="btn-launch" id="btnLaunch">
-          <span>📊 ライブレポートを開く</span>
+          <span>📊 スカウティングレポートを開く</span>
           <span style="font-size: 20px; line-height: 1;">→</span>
         </button>
+      </div>
+
+      <!-- Step B: Member List & Cadence PDF Drop Zone -->
+      <div style="margin-top:26px;padding-top:22px;border-top:1px solid #E2E8F0;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+          <div style="font-size:13px;font-weight:800;color:#0F172A;">📄 Member List / Cadence PDF（スマホ配信・2.スカウティングレポート用）</div>
+          <span style="font-size:11.5px;color:#64748B;">文字色・背番号カラーも自動認識</span>
+        </div>
+        <div class="drop-zone" id="extraPdfDropZone" style="margin-top:6px;padding:24px 18px;">
+          <div class="drop-icon" style="font-size:30px;">📑</div>
+          <div class="drop-title" style="font-size:15px;">ここに Member List / Cadence の PDF をドロップ</div>
+          <div class="drop-subtitle">またはクリックして PDF を選択（OFF / 4th Down / Cadence を自動抽出）</div>
+          <input type="file" id="extraPdfInput" accept=".pdf,application/pdf" style="display:none">
+        </div>
+        <div id="extraPdfStatusPanel" style="display:none;margin-top:12px;padding:12px 14px;background:#F8FAFC;border:1px solid #CBD5E1;border-radius:10px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span id="extraPdfColorDot" style="display:inline-block;width:14px;height:14px;border-radius:50%;background:#0432FF;border:1px solid rgba(0,0,0,0.15);"></span>
+              <span id="extraPdfSummary" style="font-size:13px;font-weight:800;color:#0F172A;">読込済</span>
+            </div>
+            <button type="button" class="sc-btn-ghost" id="btnClearExtraPdf" style="padding:4px 10px;font-size:12px;color:#DC2626;">クリア</button>
+          </div>
+          <div id="extraPdfDetail" style="margin-top:6px;font-size:12px;color:#475569;"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -2288,7 +2366,7 @@
     <!-- Hero Title Area -->
     <div style="margin: 10px 0 28px;">
       <div style="font-size: 13px; color: #10B981; font-weight: 700; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
-        <span style="width: 7px; height: 7px; border-radius: 50%; background: #10B981;"></span> ライブレポート
+        <span style="width: 7px; height: 7px; border-radius: 50%; background: #10B981;"></span> スカウティングレポート
       </div>
       <h1 style="font-size: 34px; font-weight: 800; color: #0F172A; letter-spacing: -0.02em; margin-bottom: 12px; line-height: 1.25;">
         映像データを、質問できる形に。
@@ -2298,6 +2376,26 @@
       </p>
     </div>
 
+    <!-- Master Control Bar: Target Games + Mobile Publish + 6 Sub-Tabs -->
+    <div class="master-bar no-print">
+      <div class="master-bar-top">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;">
+          <span style="font-size:12px;font-weight:800;color:#475569;white-space:nowrap;">🎯 レポート対象試合:</span>
+          <div id="masterTargetGamesBox" style="display:inline-flex;gap:5px;flex-wrap:wrap;align-items:center;"></div>
+        </div>
+        <button type="button" class="master-publish-btn" onclick="openMobilePublishModal()">📱 スマホへ配信</button>
+      </div>
+      <div class="master-tabs">
+        <button type="button" class="master-tab-btn active" data-mtab="dashboard" onclick="switchMasterTab('dashboard')">📊 Dashboard</button>
+        <button type="button" class="master-tab-btn" data-mtab="tendency" onclick="switchMasterTab('tendency')">📈 Tendency</button>
+        <button type="button" class="master-tab-btn" data-mtab="passzone" onclick="switchMasterTab('passzone')">🗺️ Pass Zone</button>
+        <button type="button" class="master-tab-btn" data-mtab="diagram" onclick="switchMasterTab('diagram')">🎨 Play Diagram</button>
+        <button type="button" class="master-tab-btn" data-mtab="member" onclick="switchMasterTab('member')">👥 Member List</button>
+        <button type="button" class="master-tab-btn" data-mtab="cadence" onclick="switchMasterTab('cadence')">📣 Cadence</button>
+      </div>
+    </div>
+
+    <div id="masterPanelDashboard">
     <!-- Status Header -->
     <div class="status-header">
       <div class="status-indicator">
@@ -2444,6 +2542,13 @@
         <div class="clips-badges" id="clipsList"></div>
       </div>
     </div>
+    </div><!-- /#masterPanelDashboard -->
+
+    <div id="masterPanelTendency" style="display:none;"></div>
+    <div id="masterPanelPassZone" style="display:none;"></div>
+    <div id="masterPanelDiagram" style="display:none;"></div>
+    <div id="masterPanelMember" style="display:none;"></div>
+    <div id="masterPanelCadence" style="display:none;"></div>
   </div>
 </div>
 
@@ -2752,7 +2857,7 @@ const FILTER_STATE = {
 /* ==================== VIEW SWITCHING ==================== */
 const VIEWS = {
   import: { view: "viewImport", tab: "tabImport", label: "1. インポート" },
-  report: { view: "viewReport", tab: "tabReport", label: "2. ライブレポート" },
+  report: { view: "viewReport", tab: "tabReport", label: "2. スカウティングレポート" },
   walkthrough: { view: "viewWalkthrough", tab: "tabWalkthrough", label: "3. Walkthrough用スクリプト" },
   script: { view: "viewScript", tab: "tabScript", label: "4. 練習用スクリプト" }
 };
@@ -2939,6 +3044,11 @@ async function parseExcelFileToPlays(file) {
       return k === "2MIN" || k === "2MINUTE";
     });
     d.two_min = (twoMinIdx >= 0 && r[twoMinIdx] != null) ? String(r[twoMinIdx]).trim() : "";
+
+    // Capture Pass Zone column (1..9)
+    const zoneIdx = head.findIndex(h => h.includes("ZONE") || h === "ゾーン");
+    const rawZone = (zoneIdx >= 0 && r[zoneIdx] != null) ? parseInt(String(r[zoneIdx]).trim(), 10) : NaN;
+    d.pass_zone = (!isNaN(rawZone) && rawZone >= 1 && rawZone <= 9) ? rawZone : null;
 
     const opp = d.opp_team || cleanName || "Game";
     d.game = opp;
@@ -3301,6 +3411,7 @@ function setupDataset(json) {
       off_play: String(p.off_play || p["OFF PLAY"] || "UNKNOWN").trim(),
       type: type,
       play_type_d: String(p.play_type_d || p["PLAY TYPE (D)"] || type || "").trim(),
+      pass_zone: (p.pass_zone >= 1 && p.pass_zone <= 9) ? Number(p.pass_zone) : null,
       gain: gain,
       family: isHeavy ? "heavy" : "spread"
     };

@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-DV549S8BY1"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+
+      gtag('config', 'G-DV549S8BY1');
+    </script>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cadence - Scouting Report</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+:root {
+    --bg-color: #e5e7eb;
+    --card-bg: #ffffff;
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --accent: #ad181f;
+    --num-blue: #0432ff;
+    --num-red: #ad181f;
+    --line-gray: #d9d9d9;
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Meiryo', 'Inter', -apple-system, sans-serif;
+    background-color: var(--bg-color);
+    color: var(--text-primary);
+    min-height: 100vh;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-content: flex-start;
+    padding: 2rem;
+    -webkit-font-smoothing: antialiased;
+}
+
+/* Tendency Breaker 共通ナビ */
+.tb-nav {
+    flex-basis: 100%;
+    max-width: 1000px;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 0 auto 1rem;
+    font-family: 'Inter', -apple-system, sans-serif;
+}
+.tb-nav a {
+    padding: 8px 14px;
+    border-radius: 8px;
+    text-decoration: none;
+    color: #475569;
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+.tb-nav a.active {
+    background: #3b82f6;
+    color: #fff;
+    border-color: #3b82f6;
+}
+
+.app-container {
+    width: 100%;
+    max-width: 1000px;
+    background: var(--card-bg);
+    padding: 2.2rem 2.5rem 2.8rem;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+    border-radius: 4px;
+}
+
+/* 見出し */
+.slide-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding-bottom: 0.65rem;
+    margin-bottom: 1.5rem;
+    border-bottom: 7px solid var(--line-gray);
+}
+.slide-header h1 {
+    font-size: 1.75rem;
+    font-weight: 700;
+    color: var(--accent) !important;
+    -webkit-text-fill-color: var(--accent) !important;
+    letter-spacing: 0.01em;
+}
+
+/* 青色の大見出し（Cadence : Crap Hut） */
+.cadence-page-section {
+    margin-bottom: 2.8rem;
+    padding-bottom: 2.5rem;
+    border-bottom: 3px dashed var(--line-gray);
+}
+.cadence-page-section:last-child {
+    margin-bottom: 0;
+    padding-bottom: 0;
+    border-bottom: none;
+}
+.cadence-page-header {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 1.5rem;
+}
+.cadence-page-badge {
+    background: #e2e8f0;
+    color: #475569;
+    font-size: 0.85rem;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 6px;
+    white-space: nowrap;
+}
+.cadence-headline {
+    font-size: 2.05rem;
+    font-weight: 700;
+    color: var(--accent);
+    margin-bottom: 0;
+    line-height: 1.25;
+    letter-spacing: 0.01em;
+}
+
+/* コンテンツ配置（PCは左右分割、スマホは縦並び） */
+.cadence-content {
+    display: grid;
+    grid-template-columns: 1.15fr 0.95fr;
+    gap: 28px;
+    align-items: start;
+}
+.cadence-content.no-photos {
+    grid-template-columns: 1fr;
+}
+.cadence-photo-area {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.cadence-items {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+}
+
+.cadence-item {
+    position: relative;
+}
+.cadence-item-heading {
+    font-size: 1.22rem;
+    font-weight: 700;
+    color: #111827;
+    margin-bottom: 0.25rem;
+    line-height: 1.45;
+}
+.cadence-item-body {
+    font-size: 1.18rem;
+    font-weight: 500;
+    color: #111827;
+    line-height: 1.6;
+    word-break: break-word;
+}
+
+.txt-blue {
+    color: var(--num-blue);
+    font-weight: 700;
+}
+.txt-red {
+    color: var(--num-red);
+    font-weight: 700;
+}
+.txt-orange {
+    color: #e57229;
+    font-weight: 700;
+}
+:root.theme-red .txt-orange {
+    color: var(--num-red) !important;
+}
+:root.theme-blue .txt-orange {
+    color: var(--num-blue) !important;
+}
+
+/* フィールド写真 */
+.cadence-photo-area {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.cadence-photo-frame {
+    width: 100%;
+    border-radius: 4px;
+    overflow: hidden;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    cursor: zoom-in;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+.cadence-photo-frame img {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+.photo-caption {
+    font-size: 0.78rem;
+    color: #64748b;
+    text-align: right;
+}
+
+/* 写真拡大モーダル */
+.photo-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 4500;
+    background: rgba(15, 23, 42, 0.85);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    cursor: zoom-out;
+}
+.photo-modal.open {
+    display: flex;
+}
+.photo-modal img {
+    max-width: 96vw;
+    max-height: 90vh;
+    border-radius: 6px;
+    box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+}
+
+/* スマホ表示の最適化 */
+@media (max-width: 768px) {
+    body {
+        padding: 10px !important;
+    }
+    .app-container {
+        padding: 16px 14px 24px !important;
+        border-radius: 8px;
+    }
+    #tb-shared-banner {
+        margin-bottom: 10px !important;
+    }
+    .slide-header {
+        margin-bottom: 1rem;
+        padding-bottom: 0.45rem;
+        border-bottom-width: 5px;
+    }
+    .slide-header h1 {
+        font-size: 1.35rem !important;
+    }
+    .cadence-headline {
+        font-size: 1.55rem;
+        margin-bottom: 1.25rem;
+    }
+    .cadence-content {
+        grid-template-columns: 1fr;
+        gap: 20px;
+    }
+    .cadence-items {
+        gap: 1.2rem;
+    }
+    .cadence-item-heading {
+        font-size: 1.05rem;
+    }
+    .cadence-item-body {
+        font-size: 1rem;
+        line-height: 1.55;
+    }
+}
+    </style>
+</head>
+<body data-mode="viewer" data-extra-page="true">
+    <nav class="tb-nav">
+        <a href="livereport.html">Dashboard</a>
+        <a href="passzone.html">Pass Zone</a>
+        <a href="play.html">Play Diagram</a>
+        <a href="member.html">Member List</a>
+        <a href="cadence.html" class="active">Cadence</a>
+        <a href="index.html?view=tendency">Tendency</a>
+    </nav>
+
+    <div class="app-container">
+        <div class="slide-header">
+            <h1>Cadence</h1>
+        </div>
+
+        <div id="cadence-pages-container"></div>
+    </div>
+
+    <div class="photo-modal" id="photo-modal">
+        <img id="photo-modal-img" src="" alt="Cadence Field View">
+    </div>
+
+    <script src="scouting-extra.js?v=20261121b"></script>
+    <script>
+(function () {
+    let extraData = window.TBScoutingExtra.getExtraData();
+
+    const pagesContainer = document.getElementById('cadence-pages-container');
+    const photoModal = document.getElementById('photo-modal');
+    const photoModalImg = document.getElementById('photo-modal-img');
+
+    function render() {
+        const ml = extraData.memberList || {};
+        const themeColor = ml.numColor || '#ad181f';
+        document.documentElement.style.setProperty('--accent', themeColor);
+        document.documentElement.style.setProperty('--num-red', themeColor);
+
+        // テーマ系統クラスの付与
+        const hex = String(themeColor).replace(/^#/, '');
+        let tone = 'red';
+        if (hex.length === 6) {
+            const r = parseInt(hex.slice(0, 2), 16), g = parseInt(hex.slice(2, 4), 16), b = parseInt(hex.slice(4, 6), 16);
+            if (b > 130 && b > r * 1.15 && b > g) tone = 'blue';
+            else if (r > 160 && g >= 65 && g <= 185 && b < 100 && (r - g) > 20) tone = 'orange';
+        }
+        document.documentElement.classList.remove('theme-red', 'theme-blue', 'theme-orange');
+        document.documentElement.classList.add(`theme-${tone}`);
+
+        const cad = extraData.cadence || { headline: '', items: [], image: '' };
+        let pages = extraData.cadencePages;
+        if (!Array.isArray(pages) || pages.length === 0) {
+            pages = (cad.pages && cad.pages.length) ? cad.pages : [cad];
+        }
+
+        pagesContainer.innerHTML = '';
+        pages.forEach((page, pIdx) => {
+            const pageCard = document.createElement('div');
+            pageCard.className = 'cadence-page-section';
+
+            // ページ大見出し（重複・空欄・単独「Cadence」の場合は不要）
+            const showHeadline = page.headline &&
+                page.headline.trim() !== 'Cadence' &&
+                (!page.items || !page.items[0] || page.headline.trim() !== page.items[0].heading.trim());
+
+            if (pages.length > 1 || showHeadline) {
+                const headerDiv = document.createElement('div');
+                headerDiv.className = 'cadence-page-header';
+
+                if (pages.length > 1) {
+                    const badge = document.createElement('span');
+                    badge.className = 'cadence-page-badge';
+                    badge.textContent = `Page ${page.page || (pIdx + 1)}`;
+                    headerDiv.appendChild(badge);
+                }
+
+                if (showHeadline) {
+                    const h2 = document.createElement('h2');
+                    h2.className = 'cadence-headline';
+                    const hLines = String(page.headline || '').split('\n').map(s => s.trim()).filter(Boolean);
+                    if (hLines.length > 1) {
+                        const subHtml = hLines.slice(0, -1).map(l => `<div style="font-size:1.25rem;color:#111827;margin-bottom:0.35rem;">${window.TBScoutingExtra.formatRichText(l)}</div>`).join('');
+                        const mainHtml = `<div>${window.TBScoutingExtra.formatRichText(hLines[hLines.length - 1])}</div>`;
+                        h2.innerHTML = subHtml + mainHtml;
+                    } else {
+                        h2.innerHTML = window.TBScoutingExtra.formatRichText(page.headline);
+                    }
+                    headerDiv.appendChild(h2);
+                }
+                pageCard.appendChild(headerDiv);
+            }
+
+            const photoList = (page.images && page.images.length > 0)
+                ? page.images
+                : (page.image ? [page.image] : (pIdx === 0 && cad.image ? [cad.image] : []));
+            const hasPhotos = photoList.length > 0;
+
+            const contentDiv = document.createElement('div');
+            contentDiv.className = 'cadence-content' + (hasPhotos ? ' has-photos' : ' no-photos');
+
+            const itemsDiv = document.createElement('div');
+            itemsDiv.className = 'cadence-items';
+            (page.items || []).forEach(item => {
+                const div = document.createElement('div');
+                div.className = 'cadence-item';
+                const cleanHead = (item.heading && item.heading !== '■概要') ? item.heading : '';
+                div.innerHTML = `
+                    ${cleanHead ? `<div class="cadence-item-heading">${window.TBScoutingExtra.formatRichText(cleanHead)}</div>` : ''}
+                    <div class="cadence-item-body">${window.TBScoutingExtra.formatRichText(item.body)}</div>
+                `;
+                itemsDiv.appendChild(div);
+            });
+            contentDiv.appendChild(itemsDiv);
+
+            if (hasPhotos) {
+                const photoArea = document.createElement('div');
+                photoArea.className = 'cadence-photo-area';
+                photoList.forEach(imgUrl => {
+                    const frame = document.createElement('div');
+                    frame.className = 'cadence-photo-frame';
+                    const img = document.createElement('img');
+                    img.src = imgUrl;
+                    img.alt = 'Cadence Photo';
+                    frame.appendChild(img);
+                    frame.addEventListener('click', () => {
+                        photoModalImg.src = imgUrl;
+                        photoModal.classList.add('open');
+                    });
+                    photoArea.appendChild(frame);
+                });
+                const cap = document.createElement('div');
+                cap.className = 'photo-caption';
+                cap.textContent = '※写真をタップすると拡大表示します';
+                photoArea.appendChild(cap);
+                contentDiv.appendChild(photoArea);
+            }
+
+            pageCard.appendChild(contentDiv);
+            pagesContainer.appendChild(pageCard);
+        });
+    }
+
+    photoModal.addEventListener('click', () => photoModal.classList.remove('open'));
+
+    window.addEventListener('tb-extra-published', e => {
+        extraData = window.TBScoutingExtra.getExtraData(e.detail);
+        render();
+    });
+
+    render();
+})();
+    </script>
+    <script src="menu.js"></script>
+    <script src="secure-data.js"></script>
+    <script src="shared-data.js"></script>
+</body>
+</html>
