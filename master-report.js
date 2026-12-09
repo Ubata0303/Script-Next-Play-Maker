@@ -479,8 +479,8 @@
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
             <label style="font-size:12px;font-weight:700;color:#334155;">対象試合（未選択＝全試合）</label>
             <div style="display:flex;gap:6px;">
-              <button type="button" id="crSelectAllBtn" style="font-size:11px;padding:3px 8px;border:1px solid #CBD5E1;border-radius:6px;background:#F8FAFC;cursor:pointer;font-weight:700;">全試合にする</button>
-              <button type="button" id="crClearAllBtn" style="font-size:11px;padding:3px 8px;border:1px solid #CBD5E1;border-radius:6px;background:#F8FAFC;cursor:pointer;font-weight:700;">チェック全解除</button>
+              <button type="button" id="crSelectAllBtn" style="font-size:11px;padding:3px 8px;border:1px solid #CBD5E1;border-radius:6px;background:#F8FAFC;cursor:pointer;font-weight:700;">すべて選択</button>
+              <button type="button" id="crClearAllBtn" style="font-size:11px;padding:3px 8px;border:1px solid #CBD5E1;border-radius:6px;background:#F8FAFC;cursor:pointer;font-weight:700;">全解除</button>
             </div>
           </div>
           <div id="crGamesList" style="max-height:220px;overflow-y:auto;border:1px solid #E2E8F0;border-radius:10px;padding:8px 10px;background:#F8FAFC;display:flex;flex-direction:column;gap:5px;">
@@ -514,7 +514,7 @@
         : `対象：選択した ${picked.length} 試合`;
     }
     cbs().forEach(c => { c.onchange = updateHint; });
-    document.getElementById("crSelectAllBtn").onclick = () => { cbs().forEach(c => { c.checked = false; }); updateHint(); };
+    document.getElementById("crSelectAllBtn").onclick = () => { cbs().forEach(c => { c.checked = true; }); updateHint(); };
     document.getElementById("crClearAllBtn").onclick = () => { cbs().forEach(c => { c.checked = false; }); updateHint(); };
     updateHint();
     setTimeout(() => titleInput.focus(), 30);
@@ -637,24 +637,30 @@
 
     if (pubBox) {
       const isCurPub = !!(activeRep && MASTER_STATE.publishedIds.has(activeRep.id));
-      const pubCount = MASTER_STATE.publishedIds.size;
       pubBox.innerHTML = `
         <button type="button" class="master-publish-btn" id="btnMasterPublish" onclick="openMobilePublishModal()">${isCurPub ? "📱 スマホ版を更新" : "📱 このレポートをスマホへ配信"}</button>
         ${isCurPub ? `<button type="button" id="btnMasterUnpublish" style="padding:7px 12px;border-radius:8px;border:1px solid #FECDD3;background:#FFF1F2;color:#BE123C;font-size:12px;font-weight:800;cursor:pointer;">🔕 公開停止</button>` : ""}
-        ${pubCount > 0 ? `<button type="button" id="btnCopyMobileUrl" style="padding:7px 10px;border-radius:8px;border:1px solid #CBD5E1;background:#fff;color:#334155;font-size:12px;font-weight:700;cursor:pointer;" title="選手に共有するスマホ版URLをコピー">🔗 URLコピー (${pubCount})</button>` : ""}
       `;
       const unpubBtn = document.getElementById("btnMasterUnpublish");
       if (unpubBtn && activeRep) {
         unpubBtn.onclick = () => unpublishReportById(activeRep.id, false);
       }
-      const copyBtn = document.getElementById("btnCopyMobileUrl");
-      if (copyBtn) {
-        copyBtn.onclick = async () => {
-          const viewerUrl = new URL("viewer/livereport.html", location.href).href;
+    }
+
+    const urlLink = document.getElementById("masterMobileUrlLink");
+    const urlOpen = document.getElementById("btnOpenMobileUrlBar");
+    const urlCopy = document.getElementById("btnCopyMobileUrlBar");
+    if (urlLink) {
+      const viewerUrl = new URL("viewer/livereport.html", location.href).href;
+      urlLink.textContent = viewerUrl;
+      urlLink.href = viewerUrl;
+      if (urlOpen) urlOpen.href = viewerUrl;
+      if (urlCopy) {
+        urlCopy.onclick = async () => {
           try {
             await navigator.clipboard.writeText(viewerUrl);
-            copyBtn.textContent = "✅ コピー済";
-            setTimeout(() => { copyBtn.textContent = `🔗 URLコピー (${MASTER_STATE.publishedIds.size})`; }, 1800);
+            urlCopy.textContent = "✅ コピー済";
+            setTimeout(() => { urlCopy.textContent = "📋 コピー"; }, 1800);
           } catch (_) {
             prompt("スマホ版URL（コピーしてください）:", viewerUrl);
           }

@@ -2395,6 +2395,14 @@
           <button type="button" class="master-publish-btn" id="btnMasterPublish" onclick="openMobilePublishModal()">📱 このレポートをスマホへ配信</button>
         </div>
       </div>
+      <div id="masterMobileUrlRow" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 10px;margin:8px 0 10px;border-radius:8px;background:#F0FDF4;border:1px solid #BBF7D0;font-size:12px;">
+        <span style="font-weight:800;color:#166534;white-space:nowrap;">📱 選手用スマホURL（全レポート共通）:</span>
+        <a id="masterMobileUrlLink" href="viewer/livereport.html" target="_blank" rel="noopener" style="color:#0F172A;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;text-decoration:underline;word-break:break-all;flex:1;min-width:180px;"></a>
+        <div style="display:inline-flex;gap:5px;flex-shrink:0;">
+          <button type="button" id="btnCopyMobileUrlBar" style="padding:4px 10px;border-radius:6px;border:1px solid #86EFAC;background:#fff;color:#166534;font-size:11.5px;font-weight:800;cursor:pointer;">📋 コピー</button>
+          <a id="btnOpenMobileUrlBar" href="viewer/livereport.html" target="_blank" rel="noopener" style="padding:4px 10px;border-radius:6px;border:1px solid #86EFAC;background:#fff;color:#166534;font-size:11.5px;font-weight:800;text-decoration:none;">↗ 開く</a>
+        </div>
+      </div>
       <div class="master-tabs">
         <button type="button" class="master-tab-btn active" data-mtab="dashboard" onclick="switchMasterTab('dashboard')">📊 Dashboard</button>
         <button type="button" class="master-tab-btn" data-mtab="tendency" onclick="switchMasterTab('tendency')">📈 Tendency</button>
