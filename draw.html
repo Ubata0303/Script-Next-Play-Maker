@@ -7102,7 +7102,7 @@
       activePresences.forEach(p => {
         if (!p || p.id === CLIENT_ID || !p.cardId) return;
         if ((p.historyId || '') !== (activeHistoryId || '')) return;
-        if (nowMs - (p.lastSeen || 0) >= 75000) return;
+        if (nowMs - (p.lastSeen || 0) >= 300000) return;
         const name = p.userName || 'メンバー';
         if (!editorsByCardId.has(p.cardId)) editorsByCardId.set(p.cardId, []);
         const arr = editorsByCardId.get(p.cardId);
@@ -10275,7 +10275,7 @@
       if (cloudUser && activeRoomId) {
         const now = Date.now();
         const onlineCnt = Math.max(1, activePresences.filter(p =>
-          now - (p.lastSeen || 0) < 60000 &&
+          now - (p.lastSeen || 0) < 300000 &&
           (p.historyId || '') === (activeHistoryId || '') &&
           (activeHistoryId ? true : (!p.game || p.game === activeGameName))
         ).length);
@@ -10418,15 +10418,7 @@
     }
 
     const q = fbDb.collection('workspaces').orderBy('createdAt', 'asc');
-    // Explicit one-shot fetch in parallel so Safari never stalls waiting for snapshot
-    q.get().then(snap => {
-      workspacesLoading = false;
-      const docs = snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
-      applyWorkspacesDocs(docs);
-    }).catch(err => {
-      console.warn('workspaces get fallback error:', err);
-    });
-
+    // Single onSnapshot (avoids redundant .get() + .onSnapshot() double read quota)
     unsubWorkspaces = q.onSnapshot(snap => {
       workspacesLoading = false;
       const docs = snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
@@ -10513,9 +10505,18 @@
     const wsRef = fbDb.collection('workspaces').doc(wsId);
     unsubModalPresence = wsRef.collection('presence').onSnapshot(snap => {
       if (mySeq !== attachSeq) return;
-      selectedWsPresences = [];
-      snap.forEach(doc => selectedWsPresences.push({ id: doc.id, ...doc.data() }));
-      renderCloudGameLibrary();
+      const list = [];
+      snap.forEach(doc => list.push({ id: doc.id, ...doc.data() }));
+      selectedWsPresences = list;
+      if (activeWsId === wsId) {
+        activePresences = list;
+        updateCloudButtonUI();
+        updatePresenceUI();
+        renderDeckList();
+      }
+      if (document.getElementById('cloudModal')?.classList.contains('open')) {
+        renderCloudGameLibrary();
+      }
     }, () => {});
     const wsMeta = workspacesCache.find(w => w.id === wsId) || null;
     const mem = wsMemoryCache.get(wsId);
@@ -10714,7 +10715,7 @@
     const editorsByGame = new Map();
     (presList || []).forEach(p => {
       if (!p || p.id === CLIENT_ID || !p.game || p.historyId) return;
-      if (nowMs - (p.lastSeen || 0) >= 75000) return;
+      if (nowMs - (p.lastSeen || 0) >= 300000) return;
       const name = p.userName || 'メンバー';
       if (!editorsByGame.has(p.game)) editorsByGame.set(p.game, []);
       const arr = editorsByGame.get(p.game);
@@ -11186,19 +11187,10 @@
     isApplyingRemote = false;
     setDeepLinkLoadingOverlay(false);
 
-    // Subscribe to presence for this workspace
-    unsubPresenceCol = wsRef.collection('presence').onSnapshot(snap => {
-      activePresences = [];
-      snap.forEach(doc => activePresences.push({ id: doc.id, ...doc.data() }));
-      updateCloudButtonUI();
-      updatePresenceUI();
-      renderDeckList();
-      if (document.getElementById('cloudModal')?.classList.contains('open')) {
-        renderCloudGameLibrary();
-      }
-    }, () => {});
-    updateCloudPresence();
-    presenceTimer = setInterval(updateCloudPresence, 30000);
+    // Reuse single workspace presence listener (avoids duplicate presence onSnapshot reads)
+    activePresences = selectedWsPresences.slice();
+    updateCloudPresence(true);
+    presenceTimer = setInterval(() => updateCloudPresence(false), 120000);
 
     updateCloudButtonUI();
     renderCloudModalState();
@@ -11300,7 +11292,7 @@
   function scheduleCloudSync() {
     if (!activeWsId || !activeGameName || !fbDb || !cloudUser || isApplyingRemote) return;
     clearTimeout(cloudSyncTimer);
-    cloudSyncTimer = setTimeout(flushCloudSync, 150);
+    cloudSyncTimer = setTimeout(flushCloudSync, 800);
   }
 
   async function flushCloudSync() {
@@ -11749,8 +11741,9 @@
     }
   }
 
-  function updateCloudPresence() {
+  function updateCloudPresence(force = false) {
     if (!activeWsId || !fbDb || !cloudUser) return;
+    if (!force && typeof document !== 'undefined' && document.hidden) return;
     const card = getCard();
     fbDb.collection('workspaces').doc(activeWsId).collection('presence').doc(CLIENT_ID).set({
       userName: getCloudUserName(),
@@ -11776,7 +11769,7 @@
       p.id !== CLIENT_ID &&
       p.cardId === card.id &&
       (p.historyId || '') === (activeHistoryId || '') &&
-      now - (p.lastSeen || 0) < 75000
+      now - (p.lastSeen || 0) < 300000
     );
     if (!others.length) {
       pill.classList.remove('visible');

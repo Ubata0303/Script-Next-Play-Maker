@@ -399,14 +399,18 @@
     }
   }
 
-  async function refreshPublishedStatusFromCloud() {
+  let lastPublishedStatusFetchAt = 0;
+  async function refreshPublishedStatusFromCloud(force = false) {
     if (typeof isCloudActive !== "function" || !isCloudActive()) return;
+    if (!force && Date.now() - lastPublishedStatusFetchAt < 180000) return; // 3分間キャッシュして無駄な読み取りを削減
+    lastPublishedStatusFetchAt = Date.now();
     try {
       const m = await fetchPublishedManifest();
       MASTER_STATE.publishedIds = new Set((m.reports || []).map(r => r.id));
       MASTER_STATE.publishedMap = new Map((m.reports || []).map(r => [r.id, r]));
       renderSavedReportsBar();
     } catch (err) {
+      lastPublishedStatusFetchAt = 0;
       console.warn("refreshPublishedStatusFromCloud error:", err);
     }
   }

@@ -403,7 +403,7 @@
         if (IS_EMBED || !savedPass || !cachedMeta) return;
         try {
             const lastCheck = parseInt(sessionStorage.getItem(CHECK_TS_KEY) || '0', 10);
-            if (Date.now() - lastCheck < 60000) return; // 1分以内は再チェック不要
+            if (Date.now() - lastCheck < 300000) return; // 5分以内は再チェック不要（通信量・読取回数削減）
             sessionStorage.setItem(CHECK_TS_KEY, String(Date.now()));
         } catch (_) {}
 

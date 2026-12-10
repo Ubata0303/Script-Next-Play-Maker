@@ -7019,14 +7019,13 @@ async function switchWorkspace(wsId, prefetchedMeta) {
     const meta = await metaPromise;
     if (seq !== wsSwitchSeq) { endCloudSync(false); return; }
 
-    // 1.5) Subscribe to live drawings from draw.html (+ explicit .get() fallback so Safari never stalls)
+    // 1.5) Subscribe to live drawings from draw.html (single onSnapshot eliminates redundant double-read quota usage)
     const applyDrawingsSnap = snap => {
       if (seq !== wsSwitchSeq) return;
       const list = snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
       if (typeof setDrawingStoreList === "function") setDrawingStoreList(list);
       idbSet("ws_drawings_" + wsId, list);
     };
-    wsRef.collection("drawings").get().then(applyDrawingsSnap).catch(err => console.warn("Drawings get fallback error:", err));
     CLOUD_STATE.unsubDrawings = wsRef.collection("drawings").onSnapshot(applyDrawingsSnap, err => {
       console.warn("Drawings snapshot error:", err);
     });
