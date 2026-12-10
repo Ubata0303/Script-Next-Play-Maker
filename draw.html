@@ -9347,9 +9347,18 @@
       renderCanvas();
     });
     document.getElementById('selPlayerShape').addEventListener('change', e => {
+      const nextShape = e.target.value;
       pushUndo();
       getCard().elements.forEach(el => {
-        if (selectedIds.has(el.id) && el.type === 'player') el.shape = e.target.value;
+        if (!selectedIds.has(el.id) || el.type !== 'player') return;
+        const prevShape = el.shape || 'circle';
+        if (prevShape === 'text' && nextShape !== 'text') {
+          if (typeof el.size === 'number' && el.size > 0) el._textSize = el.size;
+          el.size = OFF_ICON_R;
+        } else if (prevShape !== 'text' && nextShape === 'text') {
+          el.size = (typeof el._textSize === 'number' && el._textSize > 0) ? el._textSize : 22;
+        }
+        el.shape = nextShape;
       });
       saveToStorage();
       renderCanvas();
