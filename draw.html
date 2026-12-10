@@ -10696,11 +10696,20 @@
         const row = document.createElement('div');
         row.className = 'folder-item' + (ws.id === selectedWsId ? ' active' : '');
         const playCnt = (ws.excel && ws.excel.playCount) ? ws.excel.playCount : 0;
+        const canDel = !URL_LOCKED_HIST_ID && workspacesCache.length > 1;
         row.innerHTML = `
           <span class="folder-item-name" title="${escHtml(ws.name || ws.id)}">🏈 ${escHtml(ws.name || ws.id)}</span>
           ${playCnt ? `<span class="folder-item-cnt">${playCnt}</span>` : ''}
+          ${canDel ? `<button type="button" class="folder-del-btn" title="この対戦校を削除" style="border:none;background:transparent;color:#94a3b8;cursor:pointer;padding:2px 4px;font-size:12px;line-height:1;border-radius:4px;flex-shrink:0;">🗑</button>` : ''}
         `;
         row.addEventListener('click', () => selectWorkspaceInModal(ws.id));
+        const delBtn = row.querySelector('.folder-del-btn');
+        if (delBtn) {
+          delBtn.addEventListener('click', ev => {
+            ev.stopPropagation();
+            deleteCloudFolder(ws);
+          });
+        }
         folderListEl.appendChild(row);
       });
     }
@@ -11390,6 +11399,43 @@
     } catch (err) {
       console.warn('Cloud sync error:', err);
       showToast('⚠️ クラウド保存に失敗しました: ' + (err.message || '通信を確認してください'));
+    }
+  }
+
+  async function deleteCloudFolder(ws) {
+    if (URL_LOCKED_HIST_ID) { showToast('スクリプト専用タブでは対戦校を削除できません'); return; }
+    if (!fbDb || !cloudUser || !ws || !ws.id) return;
+    if (workspacesCache.length <= 1) {
+      alert('最後の1校は削除できません。');
+      return;
+    }
+    const label = ws.name || ws.id;
+    if (!confirm(`対戦校「${label}」を完全に削除しますか？\n（この対戦校のExcel・作図データ・保存済みスクリプトがすべて消えます）`)) return;
+    try {
+      const wsRef = fbDb.collection('workspaces').doc(ws.id);
+      const subCols = ['drawings', 'chunks', 'history', 'presence'];
+      for (const colName of subCols) {
+        const snap = await wsRef.collection(colName).get();
+        for (let i = 0; i < snap.docs.length; i += 350) {
+          const batch = fbDb.batch();
+          snap.docs.slice(i, i + 350).forEach(d => batch.delete(d.ref));
+          await batch.commit();
+        }
+      }
+      await wsRef.delete();
+      wsMemoryCache.delete(ws.id);
+      if (activeWsId === ws.id) {
+        leaveCloudRoom(true);
+      }
+      if (selectedWsId === ws.id) {
+        const nextWs = workspacesCache.find(w => w.id !== ws.id);
+        selectedWsId = nextWs ? nextWs.id : null;
+        if (selectedWsId) await selectWorkspaceInModal(selectedWsId);
+      }
+      showToast(`対戦校「${label}」を削除しました`);
+    } catch (err) {
+      console.error('deleteCloudFolder error:', err);
+      alert('対戦校の削除エラー: ' + (err.message || err));
     }
   }
 
