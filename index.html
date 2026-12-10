@@ -3875,6 +3875,10 @@ function formatPracticeBallOn(yardLn, dist) {
 
 function buildExcelPasteTsv(rows) {
   const clean = v => String(v ?? "").replace(/[\t\r\n]+/g, " ").trim();
+  const forceText = v => {
+    const s = clean(v);
+    return s === "" ? "" : "\u200B" + s;
+  };
   return rows.map(r => {
     const ball = r.ballOn != null ? String(r.ballOn) : "";
     let dwn = r.dwn != null ? String(r.dwn) : (r.dn != null ? String(r.dn) : "");
@@ -3889,7 +3893,7 @@ function buildExcelPasteTsv(rows) {
     const hash = r.hash || "";
     const per = r.personnel || "";
     const form = r.formatted || r.form || "";
-    return [clean(ball), clean(dwn), clean(dist), clean(hash), "", clean(per), clean(form)].join("\t");
+    return [forceText(ball), forceText(dwn), forceText(dist), forceText(hash), "", forceText(per), forceText(form)].join("\t");
   }).join("\n");
 }
 
@@ -4111,8 +4115,23 @@ function downloadScriptXlsx() {
   if (!LAST_SCRIPT) return;
   if (typeof XLSX === "undefined") { alert("Excelライブラリが読み込まれていません。"); return; }
   const head = ["#", "Situation", "Ball", "Hash", "Personnel", "Formation", "Motion", "Play", "Type", "Src", "出力表記", "コーチメモ"];
-  const body = LAST_SCRIPT.rows.map(r => [r.no, r.situation, r.yard, r.hash, r.personnel, r.formation, r.motion, r.play, r.type, r.src, r.formatted, ""]);
+  const forceText = v => (v === "" || v === undefined || v === null) ? "" : "\u200B" + String(v);
+  const body = LAST_SCRIPT.rows.map(r => [
+    forceText(r.no), forceText(r.situation), forceText(r.yard), forceText(r.hash),
+    forceText(r.personnel), forceText(r.formation), forceText(r.motion),
+    forceText(r.play), forceText(r.type), forceText(r.src), forceText(r.formatted), ""
+  ]);
   const ws = XLSX.utils.aoa_to_sheet([head, ...body]);
+  const range = XLSX.utils.decode_range(ws["!ref"]);
+  for (let R = range.s.r; R <= range.e.r; ++R) {
+    for (let C = range.s.c; C <= range.e.c; ++C) {
+      const cellRef = XLSX.utils.encode_cell({ c: C, r: R });
+      if (!ws[cellRef]) ws[cellRef] = { t: "s", v: "" };
+      ws[cellRef].t = "s";
+      ws[cellRef].v = String(ws[cellRef].v ?? "");
+      ws[cellRef].z = "@";
+    }
+  }
   ws["!cols"] = [5, 12, 9, 6, 10, 22, 12, 24, 7, 18, 68, 36].map(w => ({ wch: w }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Script");
@@ -8509,7 +8528,7 @@ window.wtBlockDownloadXLSX = function() {
     forceText(row.hash),
     "",
     forceText(row.personnel),
-    String(row.form)
+    forceText(row.form)
   ]);
   const ws = XLSX.utils.aoa_to_sheet(data);
 
@@ -8526,6 +8545,7 @@ window.wtBlockDownloadXLSX = function() {
       const cell_ref = XLSX.utils.encode_cell({ c: C, r: R });
       if (!ws[cell_ref]) ws[cell_ref] = { t: "s", v: "" };
       ws[cell_ref].t = "s";
+      ws[cell_ref].z = "@";
       ws[cell_ref].s = style;
     }
   }

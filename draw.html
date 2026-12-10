@@ -3389,6 +3389,10 @@
   }
 
   function undo() {
+    if (typeof lineDraft !== 'undefined' && lineDraft) {
+      cancelLineDraft();
+      return;
+    }
     if (!undoStack.length) return;
     hashBaseSnapshot = null;
     const prev = JSON.parse(undoStack.pop());
