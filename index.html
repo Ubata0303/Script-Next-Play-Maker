@@ -4852,6 +4852,7 @@ function pbRenderMs(key) {
   }
   if (menu) {
     menu.onclick = e => e.stopPropagation();
+    const prevMenuScroll = menu.scrollTop || 0;
     const prevSubScroll = menu.querySelector(".pb-ms-col-sub")?.scrollTop || 0;
     if (!cfg.options.length) {
       menu.classList.remove("pb-ms-menu-split");
@@ -4923,9 +4924,11 @@ function pbRenderMs(key) {
           <label class="pb-ms-item" onclick="event.stopPropagation();">
             <input type="checkbox" data-val="${escapeHtml(o.value)}" ${set.has(o.value) ? "checked" : ""} onchange="pbToggleMsVal('${key}', this.dataset.val, this.checked)">
             <span>${escapeHtml(o.label)}</span>
+            ${o.count != null ? `<span class="pb-ms-item-cnt">${o.count}</span>` : ""}
           </label>
         `).join("")}
       `;
+      if (prevMenuScroll) menu.scrollTop = prevMenuScroll;
     }
     pbAdjustMsMenuPos(menu);
   }
@@ -5054,9 +5057,9 @@ function populatePracticeSearchOptions() {
   });
   const tagOpts = [...tagCounts.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([v, count]) => ({ value: v, label: `${v} (${count})` }));
+    .map(([v, count]) => ({ value: v, label: v, count }));
   if (noTagCount > 0) {
-    tagOpts.push({ value: "__NONE__", label: `タグなし (${noTagCount})` });
+    tagOpts.push({ value: "__NONE__", label: "タグなし", count: noTagCount });
   }
   PB_MS_CONFIG.tag.options = tagOpts;
   const validTagVals = new Set(tagOpts.map(o => o.value));
