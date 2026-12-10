@@ -2738,6 +2738,7 @@
   const LOS_Y_UP = 523.72;     // 130.93mm (PDF 5th line y=206pt)
   const LOS_Y_DOWN = 343.09;   // mirrored when offense attacks DOWN
   const OFF_ICON_R = 10.58;    // Exact PDF offense icon radius: 7.5pt (15pt = 5.29mm diam -> 21.17px)
+  const DEF_SHAPE_R = 13.5;    // PlayMaker Pro defense boxed/circled icon radius (27x27px)
   const STORAGE_KEY = 'scoutdraw_v1_state';
 
   const THEMES = {
@@ -4618,7 +4619,11 @@
       if (el.label) {
         const isPlainText = el.shape === 'text';
         const txtCol = el.shape === 'filledCircle' ? (isTurf ? '#111827' : '#ffffff') : col;
-        const fontSize = isPlainText ? (el.size || 22) : Math.min(r * 1.15, el.label.length > 2 ? r * 0.78 : r * 1.05);
+        const fontSize = isPlainText
+          ? (el.size || 22)
+          : (el.side === 'def'
+            ? (el.label.length <= 1 ? r * 1.38 : (el.label.length === 2 ? r * 1.12 : r * 0.85))
+            : Math.min(r * 1.15, el.label.length > 2 ? r * 0.78 : r * 1.05));
         const t = svgEl('text', {
           x: el.x, y: el.y + (el.shape === 'triangle' ? r * 0.25 : 0.5),
           fill: txtCol,
@@ -9354,7 +9359,7 @@
         const prevShape = el.shape || 'circle';
         if (prevShape === 'text' && nextShape !== 'text') {
           if (typeof el.size === 'number' && el.size > 0) el._textSize = el.size;
-          el.size = OFF_ICON_R;
+          el.size = el.side === 'def' ? DEF_SHAPE_R : OFF_ICON_R;
         } else if (prevShape !== 'text' && nextShape === 'text') {
           el.size = (typeof el._textSize === 'number' && el._textSize > 0) ? el._textSize : 22;
         }

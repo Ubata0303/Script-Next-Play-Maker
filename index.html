@@ -9176,7 +9176,11 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
     }
     if (el.label) {
       const isPlainText = el.shape === "text";
-      const fSize = isPlainText ? (el.size || 22) : Math.min(r * 1.15, el.label.length > 2 ? r * 0.78 : r * 1.05);
+      const fSize = isPlainText
+        ? (el.size || 22)
+        : (el.side === "def"
+          ? (el.label.length <= 1 ? r * 1.38 : (el.label.length === 2 ? r * 1.12 : r * 0.85))
+          : Math.min(r * 1.15, el.label.length > 2 ? r * 0.78 : r * 1.05));
       const t = elSvg("text", {
         x: el.x, y: el.y + (el.shape === "triangle" ? r * 0.25 : 0.5),
         fill: el.shape === "filledCircle" ? "#ffffff" : col,
