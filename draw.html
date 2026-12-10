@@ -7135,7 +7135,6 @@
         ? `<span style="display:inline-flex;align-items:center;gap:2px;padding:1px 6px;border-radius:999px;background:#fef3c7;color:#b45309;font-size:10px;font-weight:700;flex-shrink:0;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escHtml(editors.join('・'))} が編集中">👤 ${escHtml(editors.join('・'))}</span>`
         : '';
       const okBtnHtml = unrev ? '<button class="mini-btn mark-ok" style="color:#047857;background:#d1fae5;" title="確認済みにする">✓</button>' : '';
-      item.draggable = true;
       item.dataset.cardIdx = String(idx);
       item.innerHTML = `
         <div class="card-meta">
@@ -7148,45 +7147,105 @@
           <button class="mini-btn del" title="削除">✕</button>
         </div>
       `;
-      item.addEventListener('click', e => {
-        if (e.target.closest('.card-actions') || e.target.closest('.mark-ok')) return;
-        selectCard(idx);
-      });
-      item.addEventListener('dragstart', e => {
-        dragCardFromIdx = idx;
-        item.classList.add('dragging');
-        if (e.dataTransfer) {
-          e.dataTransfer.effectAllowed = 'move';
-          e.dataTransfer.setData('text/plain', String(idx));
-        }
-      });
-      item.addEventListener('dragover', e => {
-        if (dragCardFromIdx === null || dragCardFromIdx === idx) return;
-        e.preventDefault();
-        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-        const rect = item.getBoundingClientRect();
-        const isAbove = (e.clientY - rect.top) < rect.height / 2;
-        item.classList.toggle('drop-above', isAbove);
-        item.classList.toggle('drop-below', !isAbove);
-      });
-      item.addEventListener('dragleave', () => {
-        item.classList.remove('drop-above', 'drop-below');
-      });
-      item.addEventListener('drop', e => {
-        e.preventDefault();
-        const rect = item.getBoundingClientRect();
-        const isAbove = (e.clientY - rect.top) < rect.height / 2;
-        item.classList.remove('drop-above', 'drop-below');
-        if (dragCardFromIdx !== null && dragCardFromIdx !== idx) {
-          reorderCard(dragCardFromIdx, idx, isAbove);
-        }
-        dragCardFromIdx = null;
-      });
-      item.addEventListener('dragend', () => {
-        dragCardFromIdx = null;
-        list.querySelectorAll('.card-item').forEach(el => {
-          el.classList.remove('dragging', 'drop-above', 'drop-below');
-        });
+      item.addEventListener('pointerdown', e => {
+        if (e.button !== 0 || e.target.closest('.card-actions') || e.target.closest('.mark-ok')) return;
+        const startY = e.clientY;
+        const startRect = item.getBoundingClientRect();
+        const listRect = list.getBoundingClientRect();
+        let started = false;
+        let lastTargetIdx = idx;
+        let lastIsAbove = true;
+
+        const clearIndicators = () => {
+          list.querySelectorAll('.card-item').forEach(el => el.classList.remove('drop-above', 'drop-below'));
+        };
+
+        const onMove = ev => {
+          const dy = ev.clientY - startY;
+          if (!started) {
+            if (Math.abs(dy) < 5) return;
+            started = true;
+            dragCardFromIdx = idx;
+            item.classList.add('dragging');
+            item.style.position = 'relative';
+            item.style.zIndex = '20';
+            item.style.boxShadow = '0 6px 16px rgba(15,23,42,0.18)';
+            item.style.pointerEvents = 'none';
+            document.body.style.userSelect = 'none';
+          }
+          ev.preventDefault();
+          // Lock movement strictly vertically inside the #deckList frame
+          const curListRect = list.getBoundingClientRect();
+          const minDy = curListRect.top - startRect.top;
+          const maxDy = curListRect.bottom - startRect.bottom;
+          const clampedDy = clamp(dy, minDy, maxDy);
+          item.style.transform = `translateY(${clampedDy}px)`;
+
+          // Auto-scroll #deckList when dragging near top/bottom edge
+          if (ev.clientY < curListRect.top + 28) list.scrollTop -= 8;
+          else if (ev.clientY > curListRect.bottom - 28) list.scrollTop += 8;
+
+          // Highlight vertical drop target inside #deckList
+          clearIndicators();
+          const clampedClientY = clamp(ev.clientY, curListRect.top + 2, curListRect.bottom - 2);
+          const siblings = Array.from(list.querySelectorAll('.card-item'));
+          let found = null;
+          for (const sib of siblings) {
+            if (sib === item) continue;
+            const r = sib.getBoundingClientRect();
+            if (clampedClientY >= r.top && clampedClientY <= r.bottom) {
+              found = { el: sib, isAbove: (clampedClientY - r.top) < r.height / 2 };
+              break;
+            }
+          }
+          if (!found && siblings.length) {
+            const firstSib = siblings.find(s => s !== item);
+            const lastSib = [...siblings].reverse().find(s => s !== item);
+            if (firstSib && clampedClientY < firstSib.getBoundingClientRect().top) {
+              found = { el: firstSib, isAbove: true };
+            } else if (lastSib && clampedClientY > lastSib.getBoundingClientRect().bottom) {
+              found = { el: lastSib, isAbove: false };
+            }
+          }
+          if (found) {
+            lastTargetIdx = Number(found.el.dataset.cardIdx);
+            lastIsAbove = found.isAbove;
+            found.el.classList.add(found.isAbove ? 'drop-above' : 'drop-below');
+          } else {
+            lastTargetIdx = idx;
+          }
+        };
+
+        const cleanup = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+          document.body.style.userSelect = '';
+          item.classList.remove('dragging');
+          item.style.position = '';
+          item.style.zIndex = '';
+          item.style.boxShadow = '';
+          item.style.pointerEvents = '';
+          item.style.transform = '';
+          clearIndicators();
+        };
+
+        const onUp = () => {
+          cleanup();
+          if (started) {
+            const from = dragCardFromIdx;
+            dragCardFromIdx = null;
+            if (from !== null && lastTargetIdx !== from) {
+              reorderCard(from, lastTargetIdx, lastIsAbove);
+            }
+          } else {
+            selectCard(idx);
+          }
+        };
+
+        window.addEventListener('pointermove', onMove, { passive: false });
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
       });
       const okBtn = item.querySelector('.mark-ok');
       if (okBtn) {
