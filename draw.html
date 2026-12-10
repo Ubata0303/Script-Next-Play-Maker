@@ -5490,7 +5490,7 @@
           shape: activePlacement.shape,
           label: activePlacement.label,
           color: activeColor,
-          size: activePlacement.shape === 'text' ? 22 : OFF_ICON_R
+          size: activePlacement.shape === 'text' ? 22 : (activePlacement.side === 'def' ? DEF_SHAPE_R : OFF_ICON_R)
         };
       } else if (activePlacement.kind === 'stamp') {
         newEl = {
@@ -5507,6 +5507,9 @@
       }
       card.elements.push(newEl);
       selectedIds = new Set([newEl.id]);
+      if (!e.shiftKey) {
+        setTool('select');
+      }
       saveToStorage();
       renderCanvas();
       syncInspector();
@@ -6483,7 +6486,7 @@
       btnCurv.style.display = 'none';
       btnUndoPt.style.display = 'none';
       btnCan.style.display = 'none';
-      txt.textContent = `配置モード: フィールドをクリックして「${activePlacement.label || activePlacement.shape}」を配置 (Escで解除)`;
+      txt.textContent = `フィールドをクリックして「${activePlacement.label || activePlacement.shape}」を配置（1回置くと自動でSelectに戻ります／Shift+クリックで連続配置）`;
     } else if (['plain', 'arrow', 'dashed', 'block', 'zigzag', 'loop', 'curve'].includes(activeTool)) {
       hint.classList.add('visible');
       btnFin.style.display = 'none';
