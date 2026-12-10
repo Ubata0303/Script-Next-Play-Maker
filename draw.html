@@ -7105,7 +7105,7 @@
     if (typeof activePresences !== 'undefined' && Array.isArray(activePresences)) {
       const nowMs = Date.now();
       activePresences.forEach(p => {
-        if (!p || p.id === CLIENT_ID || !p.cardId) return;
+        if (!p || isSelfPresence(p) || !p.cardId) return;
         if ((p.historyId || '') !== (activeHistoryId || '')) return;
         if (nowMs - (p.lastSeen || 0) >= 300000) return;
         const name = p.userName || 'メンバー';
@@ -10029,6 +10029,27 @@
   };
 
   const CLIENT_ID = 'cli_' + Math.random().toString(36).slice(2, 10);
+  const DEVICE_ID = (() => {
+    try {
+      const k = 'scoutdraw_device_id_v1';
+      let v = localStorage.getItem(k);
+      if (!v) {
+        v = 'dev_' + Math.random().toString(36).slice(2, 10);
+        localStorage.setItem(k, v);
+      }
+      return v;
+    } catch { return 'dev_' + Math.random().toString(36).slice(2, 10); }
+  })();
+  function getPresenceDocId() {
+    const uidPart = (cloudUser && cloudUser.uid) ? cloudUser.uid : 'anon';
+    return `p_${uidPart}_${DEVICE_ID}`;
+  }
+  function isSelfPresence(p) {
+    if (!p) return false;
+    if (p.id === getPresenceDocId() || p.id === CLIENT_ID) return true;
+    if (cloudUser && cloudUser.uid && p.uid === cloudUser.uid && p.deviceId === DEVICE_ID) return true;
+    return false;
+  }
   const CLOUD_NAME_KEY = 'scoutdraw_cloud_display_name';
   const CLOUD_WS_KEY = 'scout_active_ws_id';
   const CLOUD_GAME_KEY = 'scoutdraw_cloud_last_game';
@@ -10288,11 +10309,14 @@
     if (gameBtn) {
       if (cloudUser && activeRoomId) {
         const now = Date.now();
-        const onlineCnt = Math.max(1, activePresences.filter(p =>
-          now - (p.lastSeen || 0) < 300000 &&
-          (p.historyId || '') === (activeHistoryId || '') &&
-          (activeHistoryId ? true : (!p.game || p.game === activeGameName))
-        ).length);
+        const uniqueOnline = new Set();
+        activePresences.forEach(p => {
+          if (!p || now - (p.lastSeen || 0) >= 300000) return;
+          if ((p.historyId || '') !== (activeHistoryId || '')) return;
+          if (!activeHistoryId && p.game && p.game !== activeGameName) return;
+          uniqueOnline.add(p.uid ? `${p.uid}_${p.deviceId || p.id}` : p.id);
+        });
+        const onlineCnt = Math.max(1, uniqueOnline.size);
         const histLabel = activeHistoryEntry
           ? (activeHistoryEntry.memo ? `${activeHistoryEntry.date || ''} ${activeHistoryEntry.memo}`.trim() : (activeHistoryEntry.date || activeWsName || 'スクリプト'))
           : (activeWsName ? `${activeWsName} / ${activeGameName}` : activeRoomName);
@@ -10737,7 +10761,7 @@
     const nowMs = Date.now();
     const editorsByGame = new Map();
     (presList || []).forEach(p => {
-      if (!p || p.id === CLIENT_ID || !p.game || p.historyId) return;
+      if (!p || isSelfPresence(p) || !p.game || p.historyId) return;
       if (nowMs - (p.lastSeen || 0) >= 300000) return;
       const name = p.userName || 'メンバー';
       if (!editorsByGame.has(p.game)) editorsByGame.set(p.game, []);
@@ -11287,7 +11311,7 @@
 
   function leaveCloudRoom(notify = true) {
     if (activeWsId && fbDb && cloudUser) {
-      fbDb.collection('workspaces').doc(activeWsId).collection('presence').doc(CLIENT_ID).delete().catch(() => {});
+      fbDb.collection('workspaces').doc(activeWsId).collection('presence').doc(getPresenceDocId()).delete().catch(() => {});
     }
     if (unsubWsDoc) { unsubWsDoc(); unsubWsDoc = null; }
     if (unsubHistoryDoc) { unsubHistoryDoc(); unsubHistoryDoc = null; }
@@ -11805,7 +11829,10 @@
     if (!activeWsId || !fbDb || !cloudUser) return;
     if (!force && typeof document !== 'undefined' && document.hidden) return;
     const card = getCard();
-    fbDb.collection('workspaces').doc(activeWsId).collection('presence').doc(CLIENT_ID).set({
+    fbDb.collection('workspaces').doc(activeWsId).collection('presence').doc(getPresenceDocId()).set({
+      uid: cloudUser.uid || '',
+      deviceId: DEVICE_ID,
+      tabId: CLIENT_ID,
       userName: getCloudUserName(),
       game: activeHistoryId ? '' : (activeGameName || ''),
       historyId: activeHistoryId || '',
@@ -11814,6 +11841,12 @@
       lastSeen: Date.now()
     }).catch(() => {});
   }
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && activeWsId && fbDb && cloudUser) {
+      updateCloudPresence(true);
+    }
+  });
 
   function updatePresenceUI() {
     const pill = document.getElementById('presencePill');
@@ -11826,7 +11859,7 @@
     }
     const now = Date.now();
     const others = activePresences.filter(p =>
-      p.id !== CLIENT_ID &&
+      !isSelfPresence(p) &&
       p.cardId === card.id &&
       (p.historyId || '') === (activeHistoryId || '') &&
       now - (p.lastSeen || 0) < 300000
@@ -11847,7 +11880,10 @@
       flushCloudSync();
     }
     if (activeWsId && fbDb && cloudUser) {
-      fbDb.collection('workspaces').doc(activeWsId).collection('presence').doc(CLIENT_ID).delete().catch(() => {});
+      const myPres = activePresences.find(p => p && p.id === getPresenceDocId());
+      if (!myPres || myPres.tabId === CLIENT_ID) {
+        fbDb.collection('workspaces').doc(activeWsId).collection('presence').doc(getPresenceDocId()).delete().catch(() => {});
+      }
     }
   });
 
