@@ -11212,8 +11212,19 @@
         activeHistoryEntry = { id: activeHistoryId, ...deepClone(data) };
         if (data._customClientId === CLIENT_ID) return;
         const nextMap = data.customDrawings || {};
+        const changedIds = new Set();
+        const allKeys = new Set([...Object.keys(activeHistoryCustomDrawings || {}), ...Object.keys(nextMap)]);
+        allKeys.forEach(k => {
+          const prevItem = activeHistoryCustomDrawings && activeHistoryCustomDrawings[k];
+          const nextItem = nextMap[k];
+          if (JSON.stringify(prevItem || null) !== JSON.stringify(nextItem || null)) {
+            changedIds.add(k);
+          }
+        });
         activeHistoryCustomDrawings = deepClone(nextMap);
-        applyRemoteDrawingsToActiveGame();
+        if (changedIds.size > 0) {
+          applyRemoteDrawingsToActiveGame(changedIds);
+        }
       }, () => {});
     }
 
