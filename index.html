@@ -2781,6 +2781,12 @@
               <div class="pb-ms-menu" id="pbMsMsMenu"></div>
             </div>
           </div>
+          <div class="pb-field"><span>Tag</span>
+            <div class="pb-ms" id="pbMsTag">
+              <button type="button" class="pb-ms-btn" id="pbMsTagBtn" style="min-width:96px;" onclick="pbToggleMs('tag', event)">すべて</button>
+              <div class="pb-ms-menu" id="pbMsTagMenu"></div>
+            </div>
+          </div>
           <label class="pb-field">Ball On
             <select id="pbZone" style="min-width:112px;">
               <option value="normal" selected>Normal</option>
@@ -4716,7 +4722,8 @@ const PB_MS_CONFIG = {
   ms:        { btnId: "pbMsMsBtn",        menuId: "pbMsMsMenu",        options: [
     { value: "motion", label: "Motion" }, { value: "shift", label: "Shift" },
     { value: "both", label: "Motion-Shift" }, { value: "none", label: "なし" }
-  ]}
+  ]},
+  tag:       { btnId: "pbMsTagBtn",       menuId: "pbMsTagMenu",       options: [] }
 };
 
 const PB_MULTI_FILTERS = {
@@ -4727,9 +4734,24 @@ const PB_MULTI_FILTERS = {
   hash: new Set(),
   type: new Set(),
   ms: new Set(),
+  tag: new Set(),
   motionKind: new Set(),
   shiftKind: new Set()
 };
+
+function extractFormTags(formStr) {
+  const s = String(formStr || "");
+  const tags = [];
+  const re = /[(（]([^()（）]+)[)）]/g;
+  let m;
+  while ((m = re.exec(s)) !== null) {
+    m[1].split(/[,、，]/).forEach(part => {
+      const t = part.trim();
+      if (t && !tags.includes(t)) tags.push(t);
+    });
+  }
+  return tags;
+}
 
 let PB_MOTION_OPTIONS = [];
 let PB_SHIFT_OPTIONS = [];
@@ -5019,6 +5041,27 @@ function populatePracticeSearchOptions() {
   [...PB_MULTI_FILTERS.motionKind].forEach(v => { if (!motionCounts.has(v)) PB_MULTI_FILTERS.motionKind.delete(v); });
   [...PB_MULTI_FILTERS.shiftKind].forEach(v => { if (!shiftCounts.has(v)) PB_MULTI_FILTERS.shiftKind.delete(v); });
   pbRenderMs("ms");
+
+  const tagCounts = new Map();
+  let noTagCount = 0;
+  all.forEach(p => {
+    const tags = extractFormTags(p.raw_form || p.form);
+    if (!tags.length) {
+      noTagCount++;
+    } else {
+      tags.forEach(t => tagCounts.set(t, (tagCounts.get(t) || 0) + 1));
+    }
+  });
+  const tagOpts = [...tagCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([v, count]) => ({ value: v, label: `${v} (${count})` }));
+  if (noTagCount > 0) {
+    tagOpts.push({ value: "__NONE__", label: `タグなし (${noTagCount})` });
+  }
+  PB_MS_CONFIG.tag.options = tagOpts;
+  const validTagVals = new Set(tagOpts.map(o => o.value));
+  [...PB_MULTI_FILTERS.tag].forEach(v => { if (!validTagVals.has(v)) PB_MULTI_FILTERS.tag.delete(v); });
+  pbRenderMs("tag");
 }
 
 const pbZoneEl = document.getElementById("pbZone");
@@ -5083,6 +5126,7 @@ function filterPracticePool() {
   const hSet = PB_MULTI_FILTERS.hash;
   const tSet = PB_MULTI_FILTERS.type;
   const msSet = PB_MULTI_FILTERS.ms;
+  const tagSet = PB_MULTI_FILTERS.tag;
   const fVal = (document.getElementById("pbForm")?.value || "").trim().toLowerCase();
   const plVal = (document.getElementById("pbPlay")?.value || "").trim().toLowerCase();
   const zoneVal = document.getElementById("pbZone")?.value || "normal";
@@ -5125,6 +5169,11 @@ function filterPracticePool() {
         if (mKindSet.size && !mKindSet.has(mVal)) return false;
         if (sKindSet.size && !sKindSet.has(sVal)) return false;
       }
+    }
+    if (tagSet.size) {
+      const tags = extractFormTags(p.raw_form || p.form);
+      const matchTag = (tagSet.has("__NONE__") && tags.length === 0) || tags.some(t => tagSet.has(t));
+      if (!matchTag) return false;
     }
     if (zoneVal) {
       const hasY = (p.yard_ln !== null && p.yard_ln !== undefined && !isNaN(p.yard_ln));
