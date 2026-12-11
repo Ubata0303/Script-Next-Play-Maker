@@ -5057,17 +5057,17 @@
     const cont = document.getElementById('canvasContainer');
     if (!cont) return;
     const ratio = VIEW_W / VIEW_H;
-    if (viewScaleMode === 'fit') {
+    const fitSize = getFitCanvasSize();
+    if (viewScaleMode === 'fit' || Number(viewScaleMode) === 100) {
       cont.style.overflow = 'hidden';
-      const { w, h } = getFitCanvasSize();
-      fieldSvg.style.width = w + 'px';
-      fieldSvg.style.height = h + 'px';
+      fieldSvg.style.width = fitSize.w + 'px';
+      fieldSvg.style.height = fitSize.h + 'px';
       cont.scrollLeft = 0;
       cont.scrollTop = 0;
     } else {
       cont.style.overflow = 'auto';
       const pct = Math.max(50, Math.min(400, Number(viewScaleMode) || 100)) / 100;
-      const w = Math.floor(VIEW_W * 0.85 * pct);
+      const w = Math.floor(fitSize.w * pct);
       const h = Math.floor(w / ratio);
       fieldSvg.style.width = w + 'px';
       fieldSvg.style.height = h + 'px';
@@ -5078,8 +5078,8 @@
   function zoomCanvasToWidth(targetW, anchorClientX, anchorClientY) {
     const cont = document.getElementById('canvasContainer');
     if (!cont) return;
-    const baseW = VIEW_W * 0.85;
     const fitSize = getFitCanvasSize();
+    const baseW = fitSize.w;
     const maxW = baseW * 4.0;
     if (targetW <= fitSize.w) {
       viewScaleMode = 'fit';
