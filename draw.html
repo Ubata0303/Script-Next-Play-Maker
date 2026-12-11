@@ -7107,7 +7107,7 @@
   function mirrorPlayHorizontal() {
     const card = getCard();
     pushUndo();
-    const cx = HASH_X[card.hash] || 600;
+    const cx = HASH_X.M;
     const mapX = x => clampX(2 * cx - x);
     for (const el of card.elements) {
       if (el.type === 'player' || el.type === 'text' || el.type === 'zone') {
@@ -7120,9 +7120,11 @@
         if (el.tipPoly) el.tipPoly.forEach(p => { p.x = mapX(p.x); });
       }
     }
+    const hashFlip = { L: 'R', R: 'L', ML: 'MR', MR: 'ML', M: 'M' };
+    if (card.hash && hashFlip[card.hash]) card.hash = hashFlip[card.hash];
     saveToStorage();
     renderCanvas();
-    showToast('図を左右反転しました');
+    showToast('フィールド中央を支点に左右反転しました');
   }
 
   /* ========================================================================
