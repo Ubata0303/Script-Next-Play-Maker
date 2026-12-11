@@ -9149,12 +9149,49 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
       }
       const col = el.color || "#111827", w = el.width || 2.82;
       const tipPt = { ...pts[pts.length - 1] }, prevPt = pts[pts.length - 2];
-      let tangentFrom = tipPt.cp || prevPt;
-      if (tipPt.qArc) tangentFrom = tipPt.qArc === "hv" ? { x: tipPt.x, y: prevPt.y } : { x: prevPt.x, y: tipPt.y };
+      const getCurveTipTangentFrom = (a, b, lookbackPx = 14) => {
+        if (!a || !b || (!b.qArc && !b.cp)) return a;
+        const N = 48, K = 0.55228475, isCubic = !!b.qArc;
+        let cx1, cy1, cx2, cy2;
+        if (isCubic) {
+          const cx = b.qArc === "hv" ? b.x : a.x, cy = b.qArc === "hv" ? a.y : b.y;
+          cx1 = a.x + (cx - a.x) * K; cy1 = a.y + (cy - a.y) * K;
+          cx2 = b.x + (cx - b.x) * K; cy2 = b.y + (cy - b.y) * K;
+        }
+        const evalPt = t => {
+          const mt = 1 - t;
+          if (isCubic) {
+            return {
+              x: mt * mt * mt * a.x + 3 * mt * mt * t * cx1 + 3 * mt * t * t * cx2 + t * t * t * b.x,
+              y: mt * mt * mt * a.y + 3 * mt * mt * t * cy1 + 3 * mt * t * t * cy2 + t * t * t * b.y
+            };
+          }
+          return {
+            x: mt * mt * a.x + 2 * mt * t * b.cp.x + t * t * b.x,
+            y: mt * mt * a.y + 2 * mt * t * b.cp.y + t * t * b.y
+          };
+        };
+        let prev = { x: b.x, y: b.y }, dist = 0;
+        for (let i = N - 1; i >= 0; i--) {
+          const pt = evalPt(i / N);
+          const step = Math.hypot(prev.x - pt.x, prev.y - pt.y);
+          if (dist + step >= lookbackPx && step > 1e-6) {
+            const frac = (lookbackPx - dist) / step;
+            return { x: prev.x + (pt.x - prev.x) * frac, y: prev.y + (pt.y - prev.y) * frac };
+          }
+          dist += step;
+          prev = pt;
+        }
+        return a;
+      };
+      let tangentFrom = (tipPt.qArc || tipPt.cp)
+        ? getCurveTipTangentFrom(prevPt, tipPt, Math.max(12, w * 4.5))
+        : prevPt;
       const drawPts = pts.map(p => ({ ...p }));
       if (el.end === "arrow" && !tipPt.qArc) {
         const dx = tipPt.x - tangentFrom.x, dy = tipPt.y - tangentFrom.y, len = Math.hypot(dx, dy);
-        if (len > 14) {
+        const segLen = Math.hypot(tipPt.x - prevPt.x, tipPt.y - prevPt.y);
+        if (len > 2 && segLen > 14) {
           const trim = Math.max(10, w * 3.4);
           drawPts[drawPts.length - 1].x = tipPt.x - (dx / len) * trim;
           drawPts[drawPts.length - 1].y = tipPt.y - (dy / len) * trim;
