@@ -209,6 +209,120 @@
     min-height: 22px;
     padding: 2px 8px;
   }
+  .topbar .btn.formation-btn {
+    background: #eff6ff;
+    border-color: #93c5fd;
+    color: #1d4ed8;
+    font-weight: 700;
+  }
+  .topbar .btn.formation-btn:hover,
+  .topbar .btn.formation-btn.open {
+    background: #dbeafe;
+    border-color: #3b82f6;
+    color: #1e40af;
+  }
+  .fm-menu {
+    position: fixed;
+    z-index: 1200;
+    width: 268px;
+    max-height: min(74vh, 520px);
+    display: none;
+    flex-direction: column;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    box-shadow: 0 14px 32px rgba(15, 23, 42, 0.2);
+    overflow: hidden;
+  }
+  .fm-menu.open { display: flex; }
+  .fm-menu-head {
+    padding: 8px;
+    border-bottom: 1px solid #e2e8f0;
+    background: #f8fafc;
+    flex-shrink: 0;
+  }
+  .fm-search {
+    width: 100%;
+    height: 28px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 0 8px;
+    font-size: 12px;
+    font-family: inherit;
+    color: #0f172a;
+    background: #ffffff;
+    outline: none;
+  }
+  .fm-search:focus { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59,130,246,0.15); }
+  .fm-list {
+    overflow-y: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+  }
+  .fm-sec-title {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #64748b;
+    padding: 5px 8px 3px;
+    letter-spacing: 0.2px;
+  }
+  .fm-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+    text-align: left;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #0f172a;
+    font-size: 12.5px;
+    font-weight: 600;
+    font-family: inherit;
+    padding: 6px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.1s, border-color 0.1s;
+  }
+  .fm-item:hover {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+    color: #1d4ed8;
+  }
+  .fm-item-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+  }
+  .fm-del-btn {
+    border: none;
+    background: transparent;
+    color: #94a3b8;
+    font-size: 13px;
+    line-height: 1;
+    padding: 2px 5px;
+    border-radius: 4px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .fm-del-btn:hover { background: #fee2e2; color: #dc2626; }
+  .fm-empty {
+    font-size: 11.5px;
+    color: #94a3b8;
+    text-align: center;
+    padding: 14px 8px;
+  }
+  .fm-footer {
+    padding: 7px 8px;
+    border-top: 1px solid #e2e8f0;
+    background: #f8fafc;
+    flex-shrink: 0;
+  }
+  .fm-add-btn { width: 100%; justify-content: center; }
   .topbar select.field-input {
     white-space: nowrap;
     flex-shrink: 0;
@@ -1899,6 +2013,9 @@
 
     <div class="sep" style="height:18px;"></div>
 
+    <!-- Quick Formation Stamp -->
+    <button class="btn formation-btn" id="btnFormationMenu" title="隊形テンプレをワンクリックで現在の絵に配置（OFF＋DEF）">📐 隊形 ▾</button>
+
     <!-- Mirror -->
     <button class="btn" id="btnMirrorH" title="プレー全体を左右反転">↔ 左右反転</button>
 
@@ -1920,6 +2037,17 @@
     <button class="btn" id="btnProjectIO" title="プロジェクト保存・読込 (JSON)">💾 保存/読込</button>
     <button class="btn cloud-btn" id="btnCloudModal" title="ログイン・アカウント設定">☁️ ログイン</button>
   </header>
+
+  <!-- Floating Quick Formation Dropdown (outside overflow-hidden topbar) -->
+  <div id="formationMenu" class="fm-menu" aria-hidden="true">
+    <div class="fm-menu-head">
+      <input type="text" id="fmSearchInput" class="fm-search" placeholder="🔍 隊形を検索...">
+    </div>
+    <div id="fmList" class="fm-list"></div>
+    <div class="fm-footer">
+      <button type="button" class="btn sm primary fm-add-btn" id="btnSaveCurrentFormation">＋ 今の絵を隊形に追加</button>
+    </div>
+  </div>
 
   <!-- 2nd Row: PlayMaker Pro Style Main Toolbar -->
   <div class="pm-toolbar">
@@ -11872,9 +12000,11 @@
         state.templates = data.templates;
         if (Array.isArray(data.offSymbols)) state.offSymbols = data.offSymbols;
         if (Array.isArray(data.calloutStamps)) state.calloutStamps = data.calloutStamps;
+        if (Array.isArray(data.customFormations)) state.customFormations = data.customFormations;
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
         renderPalettes();
         renderTemplatesList();
+        if (typeof renderFormationMenu === 'function') renderFormationMenu();
         isApplyingRemote = false;
       }
     }, () => {});
@@ -11887,6 +12017,7 @@
         templates: state.templates,
         offSymbols: state.offSymbols,
         calloutStamps: state.calloutStamps,
+        customFormations: state.customFormations || [],
         updatedAt: Date.now(),
         updatedBy: getCloudUserName(),
         _clientId: CLIENT_ID
@@ -12533,7 +12664,173 @@
   });
   window.addEventListener('keydown', e => {
     if (e.key === 'Escape' && previewingTpl) closeTplPreview();
+    if (e.key === 'Escape') closeFormationMenu();
   });
+
+  /* ========================================================================
+     QUICK FORMATION TEMPLATES (ONE-CLICK OFF+DEF STAMP)
+  ======================================================================== */
+  const BUILTIN_FORMATION_TEMPLATES = [{"id":"builtin_form_1","name":"Gun Trio","hash":"R","offenseDir":"up","fieldMode":"normal","elements":[{"size":10.58,"y":542.6,"shape":"circle","side":"off","x":649.74,"color":"#111827","label":"","type":"player"},{"type":"player","x":683.6,"label":"","color":"#111827","y":542.6,"shape":"circle","side":"off","size":10.58},{"shape":"squareX","y":542.6,"type":"player","x":717.47,"size":10.58,"label":"","color":"#111827","side":"off"},{"side":"off","y":542.6,"shape":"circle","size":10.58,"label":"","color":"#111827","type":"player","x":751.34},{"label":"","y":542.6,"color":"#111827","side":"off","size":10.58,"x":783.09,"type":"player","shape":"circle"},{"size":10.58,"y":542.6,"side":"off","shape":"circle","color":"#111827","x":258.86,"label":"Z","type":"player"},{"label":"Y","color":"#111827","side":"off","x":423.09,"size":10.58,"type":"player","shape":"circle","y":569.06},{"color":"#111827","side":"off","label":"H","x":534.79,"size":10.58,"type":"player","y":569.06,"shape":"circle"},{"x":885.39,"type":"player","label":"X","color":"#111827","shape":"circle","size":10.58,"side":"off","y":542.6},{"side":"off","y":610.9,"size":10.58,"shape":"circle","color":"#111827","label":"QB","type":"player","x":717.47},{"y":610.9,"shape":"circle","type":"player","x":761.22,"side":"off","label":"T","color":"#111827","size":10.58},{"type":"player","label":"E","color":"#111827","x":622.6,"shape":"text","side":"def","size":21,"y":506.8},{"x":663.8,"shape":"text","type":"player","size":21,"y":506.8,"label":"S","side":"def","color":"#111827"},{"type":"player","color":"#111827","label":"R","x":730.5,"side":"def","shape":"text","size":21,"y":506.8},{"side":"def","x":801.5,"size":21,"shape":"text","type":"player","color":"#111827","y":506.8,"label":"A"},{"size":21,"color":"#111827","x":462.58,"label":"N","side":"def","y":451.3,"type":"player","shape":"text"},{"shape":"text","y":423.96,"type":"player","size":21,"label":"M","color":"#111827","x":317.74,"side":"def"},{"label":"P","color":"#111827","side":"def","size":21,"x":675.5,"type":"player","y":451.3,"shape":"text"},{"y":451.3,"shape":"text","type":"player","x":777.5,"side":"def","label":"B","color":"#111827","size":21},{"side":"def","y":376.3,"shape":"text","size":21,"label":"CB","color":"#111827","type":"player","x":216.9},{"shape":"text","type":"player","y":319.5,"size":21,"side":"def","x":584.4,"color":"#111827","label":"FS"},{"y":376.3,"type":"player","color":"#111827","label":"CB","side":"def","x":896.1,"shape":"text","size":21}]},{"id":"builtin_form_2","name":"Gun Trio Slot","hash":"R","offenseDir":"up","fieldMode":"normal","elements":[{"size":10.58,"y":542.6,"shape":"circle","side":"off","x":649.74,"color":"#111827","label":"","type":"player"},{"type":"player","x":683.6,"label":"","color":"#111827","y":542.6,"shape":"circle","side":"off","size":10.58},{"shape":"squareX","y":542.6,"type":"player","x":717.47,"size":10.58,"label":"","color":"#111827","side":"off"},{"side":"off","y":542.6,"shape":"circle","size":10.58,"label":"","color":"#111827","type":"player","x":751.34},{"label":"","y":542.6,"color":"#111827","side":"off","size":10.58,"x":783.09,"type":"player","shape":"circle"},{"size":10.58,"y":542.6,"side":"off","shape":"circle","color":"#111827","x":258.86,"label":"Z","type":"player"},{"label":"Y","color":"#111827","side":"off","x":627.21,"size":10.58,"type":"player","shape":"circle","y":570.7},{"color":"#111827","side":"off","label":"H","x":478.14,"size":10.58,"type":"player","y":570.7,"shape":"circle"},{"x":885.39,"type":"player","label":"X","color":"#111827","shape":"circle","size":10.58,"side":"off","y":542.6},{"side":"off","y":610.9,"size":10.58,"shape":"circle","color":"#111827","label":"QB","type":"player","x":717.47},{"y":610.9,"shape":"circle","type":"player","x":761.22,"side":"off","label":"T","color":"#111827","size":10.58},{"type":"player","label":"E","color":"#111827","x":622.6,"shape":"text","side":"def","size":21,"y":506.8},{"x":663.8,"shape":"text","type":"player","size":21,"y":506.8,"label":"S","side":"def","color":"#111827"},{"type":"player","color":"#111827","label":"R","x":730.5,"side":"def","shape":"text","size":21,"y":506.8},{"side":"def","x":801.5,"size":21,"shape":"text","type":"player","color":"#111827","y":506.8,"label":"A"},{"size":21,"color":"#111827","x":498.43,"label":"N","side":"def","y":451.3,"type":"player","shape":"text"},{"shape":"text","y":441.2,"type":"player","size":21,"label":"M","color":"#111827","x":328.27,"side":"def"},{"label":"P","color":"#111827","side":"def","size":21,"x":675.5,"type":"player","y":451.3,"shape":"text"},{"y":451.3,"shape":"text","type":"player","x":777.5,"side":"def","label":"B","color":"#111827","size":21},{"side":"def","y":376.3,"shape":"text","size":21,"label":"CB","color":"#111827","type":"player","x":216.9},{"shape":"text","type":"player","y":319.5,"size":21,"side":"def","x":584.4,"color":"#111827","label":"FS"},{"y":376.3,"type":"player","color":"#111827","label":"CB","side":"def","x":896.1,"shape":"text","size":21}]},{"id":"builtin_form_3","name":"Gun Tray","hash":"R","offenseDir":"up","fieldMode":"normal","elements":[{"size":10.58,"y":542.6,"shape":"circle","side":"off","x":649.74,"color":"#111827","label":"","type":"player"},{"type":"player","x":683.6,"label":"","color":"#111827","y":542.6,"shape":"circle","side":"off","size":10.58},{"shape":"squareX","y":542.6,"type":"player","x":717.47,"size":10.58,"label":"","color":"#111827","side":"off"},{"side":"off","y":542.6,"shape":"circle","size":10.58,"label":"","color":"#111827","type":"player","x":751.34},{"label":"","y":542.6,"color":"#111827","side":"off","size":10.58,"x":783.09,"type":"player","shape":"circle"},{"size":10.58,"y":570.7,"side":"off","shape":"circle","color":"#111827","x":284.84,"label":"Z","type":"player"},{"label":"Y","color":"#111827","side":"off","x":618.6,"size":10.58,"type":"player","shape":"circle","y":542.6},{"color":"#111827","side":"off","label":"H","x":478.14,"size":10.58,"type":"player","y":570.7,"shape":"circle"},{"x":885.39,"type":"player","label":"X","color":"#111827","shape":"circle","size":10.58,"side":"off","y":542.6},{"side":"off","y":610.9,"size":10.58,"shape":"circle","color":"#111827","label":"QB","type":"player","x":717.47},{"y":610.9,"shape":"circle","type":"player","x":761.22,"side":"off","label":"T","color":"#111827","size":10.58},{"type":"player","label":"E","color":"#111827","x":622.6,"shape":"text","side":"def","size":21,"y":506.8},{"x":663.8,"shape":"text","type":"player","size":21,"y":506.8,"label":"S","side":"def","color":"#111827"},{"type":"player","color":"#111827","label":"R","x":730.5,"side":"def","shape":"text","size":21,"y":506.8},{"side":"def","x":801.5,"size":21,"shape":"text","type":"player","color":"#111827","y":506.8,"label":"A"},{"size":21,"color":"#111827","x":510.18,"label":"N","side":"def","y":451.3,"type":"player","shape":"text"},{"shape":"text","y":439.58,"type":"player","size":21,"label":"M","color":"#111827","x":357.17,"side":"def"},{"label":"P","color":"#111827","side":"def","size":21,"x":675.5,"type":"player","y":451.3,"shape":"text"},{"y":451.3,"shape":"text","type":"player","x":777.5,"side":"def","label":"B","color":"#111827","size":21},{"side":"def","y":376.3,"shape":"text","size":21,"label":"CB","color":"#111827","type":"player","x":216.9},{"shape":"text","type":"player","y":315.5,"size":21,"side":"def","x":590.83,"color":"#111827","label":"FS"},{"y":376.3,"type":"player","color":"#111827","label":"CB","side":"def","x":896.1,"shape":"text","size":21}]},{"id":"builtin_form_4","name":"Gun Ace","hash":"R","offenseDir":"up","fieldMode":"normal","elements":[{"type":"player","side":"off","x":649.74,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":683.6,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":542.6,"shape":"squareX","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":751.34,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":783.09,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":304.74,"y":542.6,"shape":"circle","label":"Z","color":"#111827","size":10.58},{"type":"player","side":"off","x":482.1,"y":570.7,"shape":"circle","label":"Y","color":"#111827","size":10.58},{"type":"player","side":"off","x":884.06,"y":570.7,"shape":"circle","label":"H","color":"#111827","size":10.58},{"type":"player","side":"off","x":977.41,"y":542.6,"shape":"circle","label":"X","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":610.9,"shape":"circle","label":"QB","color":"#111827","size":10.58},{"type":"player","side":"off","x":761.22,"y":610.9,"shape":"circle","label":"T","color":"#111827","size":10.58},{"type":"player","side":"def","x":622.6,"y":506.8,"shape":"text","label":"E","color":"#111827","size":21},{"type":"player","side":"def","x":663.8,"y":506.8,"shape":"text","label":"S","color":"#111827","size":21},{"type":"player","side":"def","x":730.5,"y":506.8,"shape":"text","label":"R","color":"#111827","size":21},{"type":"player","side":"def","x":801.5,"y":506.8,"shape":"text","label":"A","color":"#111827","size":21},{"type":"player","side":"def","x":504.76,"y":451.3,"shape":"text","label":"N","color":"#111827","size":21},{"type":"player","side":"def","x":633.94,"y":320.05,"shape":"text","label":"M","color":"#111827","size":21},{"type":"player","side":"def","x":675.5,"y":451.3,"shape":"text","label":"P","color":"#111827","size":21},{"type":"player","side":"def","x":777.5,"y":451.3,"shape":"text","label":"B","color":"#111827","size":21},{"type":"player","side":"def","x":216.9,"y":376.3,"shape":"text","label":"CB","color":"#111827","size":21},{"type":"player","side":"def","x":872.83,"y":419.58,"shape":"text","label":"FS","color":"#111827","size":21},{"type":"player","side":"def","x":988.39,"y":376.3,"shape":"text","label":"CB","color":"#111827","size":21}]},{"id":"builtin_form_5","name":"Gun Ace Slot","hash":"R","offenseDir":"up","fieldMode":"normal","elements":[{"type":"player","side":"off","x":649.74,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":683.6,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":542.6,"shape":"squareX","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":751.34,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":783.09,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":304.74,"y":542.6,"shape":"circle","label":"Z","color":"#111827","size":10.58},{"type":"player","side":"off","x":620.88,"y":570.7,"shape":"circle","label":"Y","color":"#111827","size":10.58},{"type":"player","side":"off","x":884.06,"y":570.7,"shape":"circle","label":"H","color":"#111827","size":10.58},{"type":"player","side":"off","x":962.77,"y":542.6,"shape":"circle","label":"X","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":610.9,"shape":"circle","label":"QB","color":"#111827","size":10.58},{"type":"player","side":"off","x":761.22,"y":610.9,"shape":"circle","label":"T","color":"#111827","size":10.58},{"type":"player","side":"def","x":622.6,"y":506.8,"shape":"text","label":"E","color":"#111827","size":21},{"type":"player","side":"def","x":663.8,"y":506.8,"shape":"text","label":"S","color":"#111827","size":21},{"type":"player","side":"def","x":730.5,"y":506.8,"shape":"text","label":"R","color":"#111827","size":21},{"type":"player","side":"def","x":801.5,"y":506.8,"shape":"text","label":"A","color":"#111827","size":21},{"type":"player","side":"def","x":492.2,"y":441.2,"shape":"text","label":"N","color":"#111827","size":21},{"type":"player","side":"def","x":638.43,"y":323.13,"shape":"text","label":"M","color":"#111827","size":21},{"type":"player","side":"def","x":675.5,"y":451.3,"shape":"text","label":"P","color":"#111827","size":21},{"type":"player","side":"def","x":777.5,"y":451.3,"shape":"text","label":"B","color":"#111827","size":21},{"type":"player","side":"def","x":216.9,"y":376.3,"shape":"text","label":"CB","color":"#111827","size":21},{"type":"player","side":"def","x":902.47,"y":428.44,"shape":"text","label":"FS","color":"#111827","size":21},{"type":"player","side":"def","x":969.1,"y":376.3,"shape":"text","label":"CB","color":"#111827","size":21}]},{"id":"builtin_form_6","name":"Gun Spread","hash":"R","offenseDir":"up","fieldMode":"normal","elements":[{"type":"player","side":"off","x":649.74,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":683.6,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":542.6,"shape":"squareX","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":751.34,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":783.09,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":304.74,"y":542.6,"shape":"circle","label":"Z","color":"#111827","size":10.58},{"type":"player","side":"off","x":817.14,"y":542.6,"shape":"circle","label":"Y","color":"#111827","size":10.58},{"type":"player","side":"off","x":486.45,"y":564.93,"shape":"circle","label":"H","color":"#111827","size":10.58},{"type":"player","side":"off","x":965.83,"y":564.93,"shape":"circle","label":"X","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":610.9,"shape":"circle","label":"QB","color":"#111827","size":10.58},{"type":"player","side":"off","x":761.22,"y":610.9,"shape":"circle","label":"T","color":"#111827","size":10.58},{"type":"player","side":"def","x":622.6,"y":506.8,"shape":"text","label":"E","color":"#111827","size":21},{"type":"player","side":"def","x":663.8,"y":506.8,"shape":"text","label":"S","color":"#111827","size":21},{"type":"player","side":"def","x":730.5,"y":506.8,"shape":"text","label":"R","color":"#111827","size":21},{"type":"player","side":"def","x":801.5,"y":506.8,"shape":"text","label":"A","color":"#111827","size":21},{"type":"player","side":"def","x":516.87,"y":451.3,"shape":"text","label":"N","color":"#111827","size":21},{"type":"player","side":"def","x":378.8,"y":416.29,"shape":"text","label":"M","color":"#111827","size":21},{"type":"player","side":"def","x":675.5,"y":451.3,"shape":"text","label":"P","color":"#111827","size":21},{"type":"player","side":"def","x":777.5,"y":451.3,"shape":"text","label":"B","color":"#111827","size":21},{"type":"player","side":"def","x":216.9,"y":376.3,"shape":"text","label":"CB","color":"#111827","size":21},{"type":"player","side":"def","x":606.47,"y":315.49,"shape":"text","label":"FS","color":"#111827","size":21},{"type":"player","side":"def","x":979.16,"y":376.3,"shape":"text","label":"CB","color":"#111827","size":21}]},{"id":"builtin_form_7","name":"Gun Flex Terrier","hash":"R","offenseDir":"up","fieldMode":"normal","elements":[{"type":"player","side":"off","x":649.74,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":683.6,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":542.6,"shape":"squareX","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":751.34,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":783.09,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":304.21,"y":543.69,"shape":"circle","label":"Z","color":"#111827","size":10.58},{"type":"player","side":"off","x":668.16,"y":570.7,"shape":"circle","label":"Y","color":"#111827","size":10.58},{"type":"player","side":"off","x":487.17,"y":570.7,"shape":"circle","label":"H","color":"#111827","size":10.58},{"type":"player","side":"off","x":944.24,"y":542.6,"shape":"circle","label":"X","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":610.9,"shape":"circle","label":"QB","color":"#111827","size":10.58},{"type":"player","side":"off","x":761.22,"y":610.9,"shape":"circle","label":"T","color":"#111827","size":10.58},{"type":"player","side":"def","x":622.6,"y":506.8,"shape":"text","label":"E","color":"#111827","size":21},{"type":"player","side":"def","x":663.8,"y":506.8,"shape":"text","label":"S","color":"#111827","size":21},{"type":"player","side":"def","x":730.5,"y":506.8,"shape":"text","label":"R","color":"#111827","size":21},{"type":"player","side":"def","x":801.5,"y":506.8,"shape":"text","label":"A","color":"#111827","size":21},{"type":"player","side":"def","x":522.35,"y":451.3,"shape":"text","label":"N","color":"#111827","size":21},{"type":"player","side":"def","x":670.78,"y":326.39,"shape":"text","label":"M","color":"#111827","size":21},{"type":"player","side":"def","x":675.5,"y":451.3,"shape":"text","label":"P","color":"#111827","size":21},{"type":"player","side":"def","x":777.5,"y":451.3,"shape":"text","label":"B","color":"#111827","size":21},{"type":"player","side":"def","x":262.25,"y":377.39,"shape":"text","label":"CB","color":"#111827","size":21},{"type":"player","side":"def","x":895.24,"y":434.56,"shape":"text","label":"FS","color":"#111827","size":21},{"type":"player","side":"def","x":969.42,"y":365.26,"shape":"text","label":"CB","color":"#111827","size":21}]},{"id":"builtin_form_8","name":"Gun Flex Warrior","hash":"R","offenseDir":"up","fieldMode":"normal","elements":[{"type":"player","side":"off","x":649.74,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":683.6,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":542.6,"shape":"squareX","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":751.34,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":783.09,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":304.21,"y":543.69,"shape":"circle","label":"Z","color":"#111827","size":10.58},{"type":"player","side":"off","x":768.77,"y":570.7,"shape":"circle","label":"Y","color":"#111827","size":10.58},{"type":"player","side":"off","x":487.17,"y":570.7,"shape":"circle","label":"H","color":"#111827","size":10.58},{"type":"player","side":"off","x":944.24,"y":542.6,"shape":"circle","label":"X","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":610.9,"shape":"circle","label":"QB","color":"#111827","size":10.58},{"type":"player","side":"off","x":761.22,"y":610.9,"shape":"circle","label":"T","color":"#111827","size":10.58},{"type":"player","side":"def","x":622.6,"y":506.8,"shape":"text","label":"E","color":"#111827","size":21},{"type":"player","side":"def","x":663.8,"y":506.8,"shape":"text","label":"S","color":"#111827","size":21},{"type":"player","side":"def","x":730.5,"y":506.8,"shape":"text","label":"R","color":"#111827","size":21},{"type":"player","side":"def","x":801.5,"y":506.8,"shape":"text","label":"A","color":"#111827","size":21},{"type":"player","side":"def","x":509.81,"y":451.3,"shape":"text","label":"N","color":"#111827","size":21},{"type":"player","side":"def","x":387.23,"y":415.77,"shape":"text","label":"M","color":"#111827","size":21},{"type":"player","side":"def","x":675.5,"y":451.3,"shape":"text","label":"P","color":"#111827","size":21},{"type":"player","side":"def","x":777.5,"y":451.3,"shape":"text","label":"B","color":"#111827","size":21},{"type":"player","side":"def","x":262.25,"y":377.39,"shape":"text","label":"CB","color":"#111827","size":21},{"type":"player","side":"def","x":697.17,"y":323.98,"shape":"text","label":"FS","color":"#111827","size":21},{"type":"player","side":"def","x":969.42,"y":365.26,"shape":"text","label":"CB","color":"#111827","size":21}]},{"id":"builtin_form_9","name":"Gun Flex Split","hash":"R","offenseDir":"up","fieldMode":"normal","elements":[{"type":"player","side":"off","x":649.74,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":683.6,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":542.6,"shape":"squareX","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":751.34,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":783.09,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":304.21,"y":543.69,"shape":"circle","label":"Z","color":"#111827","size":10.58},{"type":"player","side":"off","x":673.9,"y":620.51,"shape":"circle","label":"S","color":"#111827","size":10.58},{"type":"player","side":"off","x":487.17,"y":570.7,"shape":"circle","label":"H","color":"#111827","size":10.58},{"type":"player","side":"off","x":944.24,"y":542.6,"shape":"circle","label":"X","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":610.9,"shape":"circle","label":"QB","color":"#111827","size":10.58},{"type":"player","side":"off","x":759.86,"y":620.51,"shape":"circle","label":"T","color":"#111827","size":10.58},{"type":"player","side":"def","x":622.6,"y":506.8,"shape":"text","label":"E","color":"#111827","size":21},{"type":"player","side":"def","x":663.8,"y":506.8,"shape":"text","label":"S","color":"#111827","size":21},{"type":"player","side":"def","x":730.5,"y":506.8,"shape":"text","label":"R","color":"#111827","size":21},{"type":"player","side":"def","x":801.5,"y":506.8,"shape":"text","label":"A","color":"#111827","size":21},{"type":"player","side":"def","x":515.56,"y":434.56,"shape":"text","label":"N","color":"#111827","size":21},{"type":"player","side":"def","x":670.78,"y":326.39,"shape":"text","label":"M","color":"#111827","size":21},{"type":"player","side":"def","x":675.5,"y":451.3,"shape":"text","label":"P","color":"#111827","size":21},{"type":"player","side":"def","x":777.5,"y":451.3,"shape":"text","label":"B","color":"#111827","size":21},{"type":"player","side":"def","x":262.25,"y":377.39,"shape":"text","label":"CB","color":"#111827","size":21},{"type":"player","side":"def","x":901.11,"y":424.51,"shape":"text","label":"FS","color":"#111827","size":21},{"type":"player","side":"def","x":969.42,"y":365.26,"shape":"text","label":"CB","color":"#111827","size":21}]},{"id":"builtin_form_10","name":"GUN Bunch Open","hash":"R","offenseDir":"up","fieldMode":"normal","elements":[{"type":"player","side":"off","x":649.74,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":683.6,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":542.6,"shape":"squareX","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":751.34,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":783.09,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":435.15,"y":571.47,"shape":"circle","label":"Z","color":"#111827","size":10.58},{"type":"player","side":"off","x":459.92,"y":542.6,"shape":"circle","label":"Y","color":"#111827","size":10.58},{"type":"player","side":"off","x":483.14,"y":571.47,"shape":"circle","label":"H","color":"#111827","size":10.58},{"type":"player","side":"off","x":885.39,"y":542.6,"shape":"circle","label":"X","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":610.9,"shape":"circle","label":"QB","color":"#111827","size":10.58},{"type":"player","side":"off","x":761.22,"y":610.9,"shape":"circle","label":"T","color":"#111827","size":10.58},{"type":"player","side":"def","x":622.6,"y":506.8,"shape":"text","label":"E","color":"#111827","size":21},{"type":"player","side":"def","x":663.8,"y":506.8,"shape":"text","label":"S","color":"#111827","size":21},{"type":"player","side":"def","x":730.5,"y":506.8,"shape":"text","label":"R","color":"#111827","size":21},{"type":"player","side":"def","x":801.5,"y":506.8,"shape":"text","label":"A","color":"#111827","size":21},{"type":"player","side":"def","x":521.04,"y":451.3,"shape":"text","label":"N","color":"#111827","size":21},{"type":"player","side":"def","x":387.23,"y":439.47,"shape":"text","label":"M","color":"#111827","size":21},{"type":"player","side":"def","x":675.5,"y":451.3,"shape":"text","label":"P","color":"#111827","size":21},{"type":"player","side":"def","x":777.5,"y":451.3,"shape":"text","label":"B","color":"#111827","size":21},{"type":"player","side":"def","x":318.63,"y":363.24,"shape":"text","label":"CB","color":"#111827","size":21},{"type":"player","side":"def","x":630.34,"y":319.06,"shape":"text","label":"FS","color":"#111827","size":21},{"type":"player","side":"def","x":934.4,"y":363.24,"shape":"text","label":"CB","color":"#111827","size":21}]},{"id":"builtin_form_11","name":"GUN Bunch","hash":"R","offenseDir":"up","fieldMode":"normal","elements":[{"type":"player","side":"off","x":649.74,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":683.6,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":542.6,"shape":"squareX","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":751.34,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":783.09,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":571.07,"y":574.07,"shape":"circle","label":"Z","color":"#111827","size":10.58},{"type":"player","side":"off","x":600.1,"y":542.6,"shape":"circle","label":"Y","color":"#111827","size":10.58},{"type":"player","side":"off","x":630.12,"y":574.07,"shape":"circle","label":"H","color":"#111827","size":10.58},{"type":"player","side":"off","x":885.39,"y":542.6,"shape":"circle","label":"X","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":610.9,"shape":"circle","label":"QB","color":"#111827","size":10.58},{"type":"player","side":"off","x":761.22,"y":610.9,"shape":"circle","label":"T","color":"#111827","size":10.58},{"type":"player","side":"def","x":622.6,"y":506.8,"shape":"text","label":"E","color":"#111827","size":21},{"type":"player","side":"def","x":663.8,"y":506.8,"shape":"text","label":"S","color":"#111827","size":21},{"type":"player","side":"def","x":730.5,"y":506.8,"shape":"text","label":"R","color":"#111827","size":21},{"type":"player","side":"def","x":801.5,"y":506.8,"shape":"text","label":"A","color":"#111827","size":21},{"type":"player","side":"def","x":533.63,"y":441.2,"shape":"text","label":"N","color":"#111827","size":21},{"type":"player","side":"def","x":660.31,"y":318.7,"shape":"text","label":"M","color":"#111827","size":21},{"type":"player","side":"def","x":675.5,"y":451.3,"shape":"text","label":"P","color":"#111827","size":21},{"type":"player","side":"def","x":777.5,"y":451.3,"shape":"text","label":"B","color":"#111827","size":21},{"type":"player","side":"def","x":427.25,"y":405.8,"shape":"text","label":"CB","color":"#111827","size":21},{"type":"player","side":"def","x":869.7,"y":405.8,"shape":"text","label":"FS","color":"#111827","size":21},{"type":"player","side":"def","x":972.03,"y":376.3,"shape":"text","label":"CB","color":"#111827","size":21}]},{"id":"builtin_form_12","name":"Gun Dark","hash":"R","offenseDir":"up","fieldMode":"normal","elements":[{"type":"player","side":"off","x":649.74,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":683.6,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":542.6,"shape":"squareX","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":751.34,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":783.09,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":295.01,"y":558.42,"shape":"circle","label":"Z","color":"#111827","size":10.58},{"type":"player","side":"off","x":615.1,"y":542.6,"shape":"circle","label":"Y1","color":"#111827","size":10.58},{"type":"player","side":"off","x":818.37,"y":542.6,"shape":"circle","label":"Y2","color":"#111827","size":10.58},{"type":"player","side":"off","x":965.46,"y":558.42,"shape":"circle","label":"X","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":610.9,"shape":"circle","label":"QB","color":"#111827","size":10.58},{"type":"player","side":"off","x":761.22,"y":610.9,"shape":"circle","label":"T","color":"#111827","size":10.58},{"type":"player","side":"def","x":622.6,"y":506.8,"shape":"text","label":"E","color":"#111827","size":21},{"type":"player","side":"def","x":663.8,"y":506.8,"shape":"text","label":"S","color":"#111827","size":21},{"type":"player","side":"def","x":730.5,"y":506.8,"shape":"text","label":"R","color":"#111827","size":21},{"type":"player","side":"def","x":801.5,"y":506.8,"shape":"text","label":"A","color":"#111827","size":21},{"type":"player","side":"def","x":547.55,"y":451.3,"shape":"text","label":"N","color":"#111827","size":21},{"type":"player","side":"def","x":398.33,"y":427.47,"shape":"text","label":"M","color":"#111827","size":21},{"type":"player","side":"def","x":675.5,"y":451.3,"shape":"text","label":"P","color":"#111827","size":21},{"type":"player","side":"def","x":777.5,"y":451.3,"shape":"text","label":"B","color":"#111827","size":21},{"type":"player","side":"def","x":256.76,"y":376.3,"shape":"text","label":"CB","color":"#111827","size":21},{"type":"player","side":"def","x":584.4,"y":319.5,"shape":"text","label":"FS","color":"#111827","size":21},{"type":"player","side":"def","x":984.82,"y":376.3,"shape":"text","label":"CB","color":"#111827","size":21}]},{"id":"builtin_form_13","name":"Gun Empty 3 by 2","hash":"R","offenseDir":"up","fieldMode":"normal","elements":[{"type":"player","side":"off","x":649.74,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":683.6,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":542.6,"shape":"squareX","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":751.34,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":783.09,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":258.86,"y":542.6,"shape":"circle","label":"Z","color":"#111827","size":10.58},{"type":"player","side":"off","x":392.92,"y":570.7,"shape":"circle","label":"Y","color":"#111827","size":10.58},{"type":"player","side":"off","x":528.38,"y":574.5,"shape":"circle","label":"H","color":"#111827","size":10.58},{"type":"player","side":"off","x":983.04,"y":542.6,"shape":"circle","label":"X","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":610.9,"shape":"circle","label":"QB","color":"#111827","size":10.58},{"type":"player","side":"off","x":891.64,"y":574.5,"shape":"circle","label":"T","color":"#111827","size":10.58},{"type":"player","side":"def","x":622.6,"y":506.8,"shape":"text","label":"E","color":"#111827","size":21},{"type":"player","side":"def","x":663.8,"y":506.8,"shape":"text","label":"S","color":"#111827","size":21},{"type":"player","side":"def","x":730.5,"y":506.8,"shape":"text","label":"R","color":"#111827","size":21},{"type":"player","side":"def","x":801.5,"y":506.8,"shape":"text","label":"A","color":"#111827","size":21},{"type":"player","side":"def","x":412.46,"y":451.3,"shape":"text","label":"N","color":"#111827","size":21},{"type":"player","side":"def","x":289.08,"y":427.08,"shape":"text","label":"M","color":"#111827","size":21},{"type":"player","side":"def","x":675.5,"y":451.3,"shape":"text","label":"P","color":"#111827","size":21},{"type":"player","side":"def","x":777.5,"y":451.3,"shape":"text","label":"B","color":"#111827","size":21},{"type":"player","side":"def","x":216.9,"y":376.3,"shape":"text","label":"CB","color":"#111827","size":21},{"type":"player","side":"def","x":609.92,"y":319.17,"shape":"text","label":"FS","color":"#111827","size":21},{"type":"player","side":"def","x":991.61,"y":376.3,"shape":"text","label":"CB","color":"#111827","size":21}]},{"id":"builtin_form_14","name":"Pro I","hash":"R","offenseDir":"up","fieldMode":"normal","elements":[{"type":"player","side":"off","x":649.74,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":683.6,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":542.6,"shape":"squareX","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":751.34,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":783.09,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":295.22,"y":564.85,"shape":"circle","label":"Z","color":"#111827","size":10.58},{"type":"player","side":"off","x":954.1,"y":542.6,"shape":"circle","label":"X","color":"#111827","size":10.58},{"type":"player","side":"off","x":719.81,"y":610.94,"shape":"circle","label":"FB","color":"#111827","size":10.58},{"type":"player","side":"off","x":615.91,"y":542.6,"shape":"circle","label":"Y","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.63,"y":564.85,"shape":"circle","label":"QB","color":"#111827","size":10.58},{"type":"player","side":"off","x":719.71,"y":665.9,"shape":"circle","label":"T","color":"#111827","size":10.58},{"type":"player","side":"def","x":622.6,"y":506.8,"shape":"text","label":"E","color":"#111827","size":21},{"type":"player","side":"def","x":663.8,"y":506.8,"shape":"text","label":"S","color":"#111827","size":21},{"type":"player","side":"def","x":730.5,"y":506.8,"shape":"text","label":"R","color":"#111827","size":21},{"type":"player","side":"def","x":801.5,"y":506.8,"shape":"text","label":"A","color":"#111827","size":21},{"type":"player","side":"def","x":580.53,"y":451.3,"shape":"text","label":"N","color":"#111827","size":21},{"type":"player","side":"def","x":416.82,"y":419.63,"shape":"text","label":"M","color":"#111827","size":21},{"type":"player","side":"def","x":675.5,"y":451.3,"shape":"text","label":"P","color":"#111827","size":21},{"type":"player","side":"def","x":777.5,"y":451.3,"shape":"text","label":"B","color":"#111827","size":21},{"type":"player","side":"def","x":250.52,"y":376.3,"shape":"text","label":"CB","color":"#111827","size":21},{"type":"player","side":"def","x":631.56,"y":316.24,"shape":"text","label":"FS","color":"#111827","size":21},{"type":"player","side":"def","x":974.1,"y":376.3,"shape":"text","label":"CB","color":"#111827","size":21}]},{"id":"builtin_form_15","name":"Tite I","hash":"R","offenseDir":"up","fieldMode":"normal","elements":[{"type":"player","side":"off","x":649.74,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":683.6,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":542.6,"shape":"squareX","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":751.34,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":783.09,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":295.22,"y":564.85,"shape":"circle","label":"Z","color":"#111827","size":10.58},{"type":"player","side":"off","x":815.89,"y":542.6,"shape":"circle","label":"Y2","color":"#111827","size":10.58},{"type":"player","side":"off","x":719.81,"y":610.94,"shape":"circle","label":"FB","color":"#111827","size":10.58},{"type":"player","side":"off","x":615.91,"y":542.6,"shape":"circle","label":"Y1","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.63,"y":564.85,"shape":"circle","label":"QB","color":"#111827","size":10.58},{"type":"player","side":"off","x":719.71,"y":665.9,"shape":"circle","label":"T","color":"#111827","size":10.58},{"type":"player","side":"def","x":622.6,"y":506.8,"shape":"text","label":"E","color":"#111827","size":21},{"type":"player","side":"def","x":663.8,"y":506.8,"shape":"text","label":"S","color":"#111827","size":21},{"type":"player","side":"def","x":730.5,"y":506.8,"shape":"text","label":"R","color":"#111827","size":21},{"type":"player","side":"def","x":801.5,"y":506.8,"shape":"text","label":"A","color":"#111827","size":21},{"type":"player","side":"def","x":580.53,"y":451.3,"shape":"text","label":"N","color":"#111827","size":21},{"type":"player","side":"def","x":368.49,"y":451.3,"shape":"text","label":"M","color":"#111827","size":21},{"type":"player","side":"def","x":675.5,"y":451.3,"shape":"text","label":"P","color":"#111827","size":21},{"type":"player","side":"def","x":777.5,"y":451.3,"shape":"text","label":"B","color":"#111827","size":21},{"type":"player","side":"def","x":250.52,"y":376.3,"shape":"text","label":"CB","color":"#111827","size":21},{"type":"player","side":"def","x":589.93,"y":319.22,"shape":"text","label":"FS","color":"#111827","size":21},{"type":"player","side":"def","x":974.1,"y":376.3,"shape":"text","label":"CB","color":"#111827","size":21}]},{"id":"builtin_form_16","name":"Gun Trips","hash":"R","offenseDir":"up","fieldMode":"normal","elements":[{"type":"player","side":"off","x":649.74,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":683.6,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":542.6,"shape":"squareX","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":751.34,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":783.09,"y":542.6,"shape":"circle","label":"","color":"#111827","size":10.58},{"type":"player","side":"off","x":258.86,"y":542.6,"shape":"circle","label":"Z","color":"#111827","size":10.58},{"type":"player","side":"off","x":817.1,"y":542.6,"shape":"circle","label":"Y","color":"#111827","size":10.58},{"type":"player","side":"off","x":557.03,"y":574.5,"shape":"circle","label":"H","color":"#111827","size":10.58},{"type":"player","side":"off","x":452.34,"y":574.5,"shape":"circle","label":"X","color":"#111827","size":10.58},{"type":"player","side":"off","x":717.47,"y":610.9,"shape":"circle","label":"QB","color":"#111827","size":10.58},{"type":"player","side":"off","x":761.22,"y":610.9,"shape":"circle","label":"T","color":"#111827","size":10.58},{"type":"player","side":"def","x":622.6,"y":506.8,"shape":"text","label":"E","color":"#111827","size":21},{"type":"player","side":"def","x":663.8,"y":506.8,"shape":"text","label":"S","color":"#111827","size":21},{"type":"player","side":"def","x":730.5,"y":506.8,"shape":"text","label":"R","color":"#111827","size":21},{"type":"player","side":"def","x":801.5,"y":506.8,"shape":"text","label":"A","color":"#111827","size":21},{"type":"player","side":"def","x":481.27,"y":451.3,"shape":"text","label":"N","color":"#111827","size":21},{"type":"player","side":"def","x":337.82,"y":415.84,"shape":"text","label":"M","color":"#111827","size":21},{"type":"player","side":"def","x":675.5,"y":451.3,"shape":"text","label":"P","color":"#111827","size":21},{"type":"player","side":"def","x":777.5,"y":451.3,"shape":"text","label":"B","color":"#111827","size":21},{"type":"player","side":"def","x":216.9,"y":376.3,"shape":"text","label":"CB","color":"#111827","size":21},{"type":"player","side":"def","x":584.4,"y":319.5,"shape":"text","label":"FS","color":"#111827","size":21},{"type":"player","side":"def","x":896.1,"y":376.3,"shape":"text","label":"CB","color":"#111827","size":21}]}];
+
+  function applyFormationTemplate(tpl) {
+    if (!tpl || !Array.isArray(tpl.elements)) return;
+    if (previewingTpl) closeTplPreview();
+    const card = getCard();
+    if (!card) return;
+    pushUndo();
+    const cloned = deepClone(tpl.elements);
+    const idMap = {};
+    cloned.forEach(el => {
+      const oldId = el.id;
+      const newId = uid();
+      if (oldId) idMap[oldId] = newId;
+      el.id = newId;
+    });
+    cloned.forEach(el => {
+      if (el.anchorStartId) el.anchorStartId = idMap[el.anchorStartId] || null;
+      if (el.anchorEndId) el.anchorEndId = idMap[el.anchorEndId] || null;
+    });
+    card.elements = cloned;
+    selectedIds.clear();
+    hashBaseSnapshot = null;
+    saveToStorage();
+    renderAll();
+    closeFormationMenu();
+    showToast(`隊形「${tpl.name}」を配置しました`);
+  }
+
+  function renderFormationMenu() {
+    const listEl = document.getElementById('fmList');
+    if (!listEl) return;
+    const q = (document.getElementById('fmSearchInput')?.value || '').trim().toLowerCase();
+    const customs = Array.isArray(state.customFormations) ? state.customFormations : [];
+    const matchedCustom = customs.filter(t => !q || String(t.name || '').toLowerCase().includes(q));
+    const matchedBuiltin = BUILTIN_FORMATION_TEMPLATES.filter(t => !q || String(t.name || '').toLowerCase().includes(q));
+
+    listEl.innerHTML = '';
+    if (!matchedCustom.length && !matchedBuiltin.length) {
+      const empty = document.createElement('div');
+      empty.className = 'fm-empty';
+      empty.textContent = '一致する隊形がありません';
+      listEl.appendChild(empty);
+      return;
+    }
+
+    const appendSection = (title, items, isCustom) => {
+      if (!items.length) return;
+      const sec = document.createElement('div');
+      sec.className = 'fm-sec-title';
+      sec.textContent = title;
+      listEl.appendChild(sec);
+
+      items.forEach(tpl => {
+        const row = document.createElement('div');
+        row.className = 'fm-item';
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'fm-item-name';
+        nameSpan.textContent = tpl.name || '無題';
+        row.appendChild(nameSpan);
+
+        if (isCustom) {
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'fm-del-btn';
+          delBtn.title = 'この隊形を削除';
+          delBtn.textContent = '×';
+          delBtn.addEventListener('click', ev => {
+            ev.stopPropagation();
+            if (!confirm(`マイ隊形「${tpl.name}」を削除しますか？`)) return;
+            state.customFormations = (state.customFormations || []).filter(x => x.id !== tpl.id);
+            saveToStorage();
+            if (typeof pushSharedTemplates === 'function') pushSharedTemplates(true);
+            renderFormationMenu();
+            showToast(`隊形「${tpl.name}」を削除しました`);
+          });
+          row.appendChild(delBtn);
+        }
+
+        row.addEventListener('click', () => applyFormationTemplate(tpl));
+        listEl.appendChild(row);
+      });
+    };
+
+    appendSection(`⭐ マイ隊形 (${matchedCustom.length})`, matchedCustom, true);
+    appendSection(`📐 基本隊形 (${matchedBuiltin.length})`, matchedBuiltin, false);
+  }
+
+  function openFormationMenu() {
+    const btn = document.getElementById('btnFormationMenu');
+    const menu = document.getElementById('formationMenu');
+    if (!btn || !menu) return;
+    renderFormationMenu();
+    const rect = btn.getBoundingClientRect();
+    const menuW = 268;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuW - 8));
+    menu.style.left = left + 'px';
+    menu.style.top = (rect.bottom + 4) + 'px';
+    menu.classList.add('open');
+    menu.setAttribute('aria-hidden', 'false');
+    btn.classList.add('open');
+    const inp = document.getElementById('fmSearchInput');
+    if (inp) setTimeout(() => inp.focus(), 20);
+  }
+
+  function closeFormationMenu() {
+    const btn = document.getElementById('btnFormationMenu');
+    const menu = document.getElementById('formationMenu');
+    if (menu) {
+      menu.classList.remove('open');
+      menu.setAttribute('aria-hidden', 'true');
+    }
+    if (btn) btn.classList.remove('open');
+  }
+
+  document.getElementById('btnFormationMenu')?.addEventListener('click', ev => {
+    ev.stopPropagation();
+    const menu = document.getElementById('formationMenu');
+    if (menu && menu.classList.contains('open')) closeFormationMenu();
+    else openFormationMenu();
+  });
+
+  document.getElementById('formationMenu')?.addEventListener('click', ev => {
+    ev.stopPropagation();
+  });
+
+  document.getElementById('fmSearchInput')?.addEventListener('input', () => {
+    renderFormationMenu();
+  });
+
+  document.getElementById('btnSaveCurrentFormation')?.addEventListener('click', () => {
+    const card = getCard();
+    if (!card || !Array.isArray(card.elements) || !card.elements.length) {
+      showToast('フィールドに配置された選手がありません');
+      return;
+    }
+    const defaultName = (card.offenseCall || card.titleLine || '').trim();
+    const name = prompt('新しい隊形テンプレの名前を入力してください:', defaultName);
+    if (!name || !name.trim()) return;
+    if (!Array.isArray(state.customFormations)) state.customFormations = [];
+    state.customFormations.unshift({
+      id: 'custom_form_' + uid(),
+      name: name.trim(),
+      hash: card.hash || 'R',
+      offenseDir: card.offenseDir || 'up',
+      fieldMode: card.fieldMode || 'normal',
+      elements: deepClone(card.elements)
+    });
+    saveToStorage();
+    if (typeof pushSharedTemplates === 'function') pushSharedTemplates(true);
+    renderFormationMenu();
+    showToast(`隊形「${name.trim()}」を登録しました`);
+  });
+
+  document.addEventListener('click', ev => {
+    const menu = document.getElementById('formationMenu');
+    if (!menu || !menu.classList.contains('open')) return;
+    if (ev.target && ev.target.closest && (ev.target.closest('#formationMenu') || ev.target.closest('#btnFormationMenu'))) return;
+    closeFormationMenu();
+  });
+
   loadBuiltinFbdTemplates();
   initFirebase();
   renderAll();
