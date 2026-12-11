@@ -1200,6 +1200,32 @@
       text-overflow: ellipsis;
     }
     .pb-combo-item:hover { background: #EFF6FF; color: #1D4ED8; }
+    .pb-combo input.pb-combo-active {
+      border-color: #3B82F6 !important;
+      background: #EFF6FF !important;
+      color: #1D4ED8 !important;
+      font-weight: 700;
+    }
+    .pb-combo input.pb-combo-active::placeholder {
+      color: #1D4ED8;
+      opacity: 0.9;
+    }
+    .pb-combo-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .pb-combo-all {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: #2563EB;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 0 2px;
+    }
+    .pb-combo-all:hover { text-decoration: underline; }
     .pb-combo-empty {
       padding: 8px 10px;
       font-size: 12px;
@@ -4662,48 +4688,6 @@ function onEnterPracticeBuilder() {
 let PB_FORM_OPTIONS = [];
 let PB_PLAY_OPTIONS = [];
 
-function renderComboMenu(inputId, menuId, options) {
-  const inp = document.getElementById(inputId);
-  const menu = document.getElementById(menuId);
-  if (!inp || !menu) return;
-  const q = inp.value.trim().toLowerCase();
-  const matched = q ? options.filter(v => v.toLowerCase().includes(q)) : options;
-  if (!matched.length) {
-    menu.innerHTML = '<div class="pb-combo-empty">該当なし</div>';
-  } else {
-    menu.innerHTML = matched.map(v =>
-      `<div class="pb-combo-item" data-val="${escapeHtml(v)}">${escapeHtml(v)}</div>`
-    ).join("");
-  }
-  menu.classList.add("open");
-}
-
-function wireComboBox(inputId, menuId, getOptions) {
-  const inp = document.getElementById(inputId);
-  const menu = document.getElementById(menuId);
-  if (!inp || !menu) return;
-  inp.addEventListener("focus", () => renderComboMenu(inputId, menuId, getOptions()));
-  inp.addEventListener("click", () => renderComboMenu(inputId, menuId, getOptions()));
-  inp.addEventListener("input", () => {
-    renderComboMenu(inputId, menuId, getOptions());
-    renderPracticePool();
-  });
-  menu.addEventListener("mousedown", e => {
-    const item = e.target.closest(".pb-combo-item");
-    if (!item) return;
-    e.preventDefault();
-    inp.value = item.dataset.val;
-    menu.classList.remove("open");
-    renderPracticePool();
-  });
-  inp.addEventListener("blur", () => {
-    setTimeout(() => menu.classList.remove("open"), 120);
-  });
-}
-
-wireComboBox("pbForm", "pbFormMenu", () => PB_FORM_OPTIONS);
-wireComboBox("pbPlay", "pbPlayMenu", () => PB_PLAY_OPTIONS);
-
 const PB_MS_CONFIG = {
   game:      { btnId: "pbMsGameBtn",      menuId: "pbMsGameMenu",      options: [] },
   personnel: { btnId: "pbMsPersonnelBtn", menuId: "pbMsPersonnelMenu", options: [] },
@@ -4735,9 +4719,140 @@ const PB_MULTI_FILTERS = {
   type: new Set(),
   ms: new Set(),
   tag: new Set(),
+  form: new Set(),
+  play: new Set(),
   motionKind: new Set(),
   shiftKind: new Set()
 };
+
+const PB_COMBO_CONFIG = {
+  form: { inputId: "pbForm", menuId: "pbFormMenu", getOptions: () => PB_FORM_OPTIONS },
+  play: { inputId: "pbPlay", menuId: "pbPlayMenu", getOptions: () => PB_PLAY_OPTIONS }
+};
+
+function syncComboInputState(key) {
+  const cfg = PB_COMBO_CONFIG[key];
+  const set = PB_MULTI_FILTERS[key];
+  if (!cfg || !set) return;
+  const inp = document.getElementById(cfg.inputId);
+  if (!inp) return;
+  if (set.size > 0) {
+    inp.classList.add("pb-combo-active");
+    const first = [...set][0];
+    inp.placeholder = set.size === 1 ? `${first} (選択中)` : `${set.size}件選択中 (検索可)`;
+  } else {
+    inp.classList.remove("pb-combo-active");
+    inp.placeholder = "検索 / 選択";
+  }
+}
+
+function renderComboMenu(key) {
+  const cfg = PB_COMBO_CONFIG[key];
+  const set = PB_MULTI_FILTERS[key];
+  if (!cfg || !set) return;
+  const inp = document.getElementById(cfg.inputId);
+  const menu = document.getElementById(cfg.menuId);
+  if (!inp || !menu) return;
+  const prevScroll = menu.scrollTop || 0;
+  const options = cfg.getOptions() || [];
+  const q = inp.value.trim().toLowerCase();
+  const matched = q ? options.filter(o => o.value.toLowerCase().includes(q)) : options;
+  const allMatchedChecked = matched.length > 0 && matched.every(o => set.has(o.value));
+
+  const headHtml = `
+    <div class="pb-ms-head">
+      <span>${set.size ? `${set.size}件選択中` : "複数選択可"}</span>
+      <span class="pb-combo-actions">
+        ${matched.length && !allMatchedChecked ? `<button type="button" class="pb-combo-all" onclick="pbComboSelectVisible('${key}', event)">表示中を全選択</button>` : ""}
+        ${set.size ? `<button type="button" class="pb-ms-clear" onclick="pbComboClear('${key}', event)">クリア</button>` : ""}
+      </span>
+    </div>
+  `;
+  const bodyHtml = matched.length
+    ? matched.map(o => `
+        <label class="pb-ms-item" onclick="event.stopPropagation();">
+          <input type="checkbox" data-val="${escapeHtml(o.value)}" ${set.has(o.value) ? "checked" : ""} onchange="pbComboToggleVal('${key}', this.dataset.val, this.checked)">
+          <span style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(o.value)}</span>
+          ${o.count != null ? `<span class="pb-ms-item-cnt">${o.count}</span>` : ""}
+        </label>
+      `).join("")
+    : '<div class="pb-combo-empty">該当なし</div>';
+
+  menu.innerHTML = headHtml + bodyHtml;
+  menu.classList.add("open");
+  if (prevScroll) menu.scrollTop = prevScroll;
+  syncComboInputState(key);
+}
+
+window.pbComboToggleVal = function(key, val, checked) {
+  const set = PB_MULTI_FILTERS[key];
+  if (!set) return;
+  if (checked) set.add(val);
+  else set.delete(val);
+  renderComboMenu(key);
+  renderPracticePool();
+};
+
+window.pbComboSelectVisible = function(key, ev) {
+  if (ev) ev.stopPropagation();
+  const cfg = PB_COMBO_CONFIG[key];
+  const set = PB_MULTI_FILTERS[key];
+  if (!cfg || !set) return;
+  const inp = document.getElementById(cfg.inputId);
+  const q = (inp?.value || "").trim().toLowerCase();
+  const options = cfg.getOptions() || [];
+  const matched = q ? options.filter(o => o.value.toLowerCase().includes(q)) : options;
+  matched.forEach(o => set.add(o.value));
+  renderComboMenu(key);
+  renderPracticePool();
+};
+
+window.pbComboClear = function(key, ev) {
+  if (ev) ev.stopPropagation();
+  const cfg = PB_COMBO_CONFIG[key];
+  const set = PB_MULTI_FILTERS[key];
+  if (!cfg || !set) return;
+  set.clear();
+  const inp = document.getElementById(cfg.inputId);
+  if (inp) inp.value = "";
+  renderComboMenu(key);
+  renderPracticePool();
+};
+
+function wireComboBox(key) {
+  const cfg = PB_COMBO_CONFIG[key];
+  if (!cfg) return;
+  const inp = document.getElementById(cfg.inputId);
+  const menu = document.getElementById(cfg.menuId);
+  if (!inp || !menu) return;
+  const openThis = () => {
+    Object.keys(PB_COMBO_CONFIG).forEach(k => {
+      if (k !== key) document.getElementById(PB_COMBO_CONFIG[k].menuId)?.classList.remove("open");
+    });
+    Object.keys(PB_MS_CONFIG).forEach(k => {
+      document.getElementById(PB_MS_CONFIG[k].menuId)?.classList.remove("open");
+    });
+    renderComboMenu(key);
+  };
+  inp.addEventListener("focus", openThis);
+  inp.addEventListener("click", e => { e.stopPropagation(); openThis(); });
+  inp.addEventListener("input", () => {
+    renderComboMenu(key);
+    renderPracticePool();
+  });
+  menu.addEventListener("click", e => e.stopPropagation());
+}
+
+wireComboBox("form");
+wireComboBox("play");
+
+document.addEventListener("click", e => {
+  if (!e.target.closest || !e.target.closest(".pb-combo")) {
+    Object.keys(PB_COMBO_CONFIG).forEach(k => {
+      document.getElementById(PB_COMBO_CONFIG[k].menuId)?.classList.remove("open");
+    });
+  }
+});
 
 function extractFormTags(formStr) {
   const s = String(formStr || "");
@@ -4945,6 +5060,9 @@ window.pbToggleMs = function(key, ev) {
     const m = document.getElementById(PB_MS_CONFIG[k].menuId);
     if (m) m.classList.remove("open");
   });
+  Object.keys(PB_COMBO_CONFIG).forEach(k => {
+    document.getElementById(PB_COMBO_CONFIG[k].menuId)?.classList.remove("open");
+  });
   if (!wasOpen) {
     pbRenderMs(key);
     menu.classList.add("open");
@@ -5024,8 +5142,22 @@ function populatePracticeSearchOptions() {
   [...PB_MULTI_FILTERS.personnel].forEach(v => { if (!personnels.includes(v)) PB_MULTI_FILTERS.personnel.delete(v); });
   pbRenderMs("personnel");
 
-  PB_FORM_OPTIONS = [...new Set(all.map(p => p.raw_form).filter(Boolean))].sort();
-  PB_PLAY_OPTIONS = [...new Set(all.map(p => p.off_play).filter(v => v && v !== "UNKNOWN"))].sort();
+  const formCounts = new Map();
+  const playCounts = new Map();
+  all.forEach(p => {
+    if (p.raw_form) formCounts.set(p.raw_form, (formCounts.get(p.raw_form) || 0) + 1);
+    if (p.off_play && p.off_play !== "UNKNOWN") playCounts.set(p.off_play, (playCounts.get(p.off_play) || 0) + 1);
+  });
+  PB_FORM_OPTIONS = [...formCounts.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([value, count]) => ({ value, count }));
+  PB_PLAY_OPTIONS = [...playCounts.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([value, count]) => ({ value, count }));
+  [...PB_MULTI_FILTERS.form].forEach(v => { if (!formCounts.has(v)) PB_MULTI_FILTERS.form.delete(v); });
+  [...PB_MULTI_FILTERS.play].forEach(v => { if (!playCounts.has(v)) PB_MULTI_FILTERS.play.delete(v); });
+  syncComboInputState("form");
+  syncComboInputState("play");
 
   const motionCounts = new Map();
   const shiftCounts = new Map();
@@ -5110,6 +5242,8 @@ if (pbResetBtn) {
       PB_MULTI_FILTERS[k].clear();
       pbRenderMs(k);
     });
+    syncComboInputState("form");
+    syncComboInputState("play");
     ["pbForm", "pbPlay", "pbTwoMin"].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.value = "";
@@ -5130,6 +5264,8 @@ function filterPracticePool() {
   const tSet = PB_MULTI_FILTERS.type;
   const msSet = PB_MULTI_FILTERS.ms;
   const tagSet = PB_MULTI_FILTERS.tag;
+  const formSet = PB_MULTI_FILTERS.form;
+  const playSet = PB_MULTI_FILTERS.play;
   const fVal = (document.getElementById("pbForm")?.value || "").trim().toLowerCase();
   const plVal = (document.getElementById("pbPlay")?.value || "").trim().toLowerCase();
   const zoneVal = document.getElementById("pbZone")?.value || "normal";
@@ -5152,8 +5288,16 @@ function filterPracticePool() {
       const normH = ph === "MIDDLE" ? "M" : ph;
       if (!hSet.has(normH)) return false;
     }
-    if (fVal && !String(p.raw_form || "").toLowerCase().includes(fVal)) return false;
-    if (plVal && !String(p.off_play || "").toLowerCase().includes(plVal)) return false;
+    if (formSet.size) {
+      if (!formSet.has(p.raw_form)) return false;
+    } else if (fVal && !String(p.raw_form || "").toLowerCase().includes(fVal)) {
+      return false;
+    }
+    if (playSet.size) {
+      if (!playSet.has(p.off_play)) return false;
+    } else if (plVal && !String(p.off_play || "").toLowerCase().includes(plVal)) {
+      return false;
+    }
     if (tSet.size && !tSet.has(p.type)) return false;
     if (msSet.size) {
       const mVal = String(p.motion || "").trim();
