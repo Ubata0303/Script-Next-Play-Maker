@@ -2066,8 +2066,6 @@
           <option value="100">100 %</option>
           <option value="125">125 %</option>
           <option value="150">150 %</option>
-          <option value="200">200 %</option>
-          <option value="300">300 %</option>
           <option id="optCustomScale" value="" hidden></option>
         </select>
         <span class="pm-tool-lbl">View Scale</span>
@@ -5040,7 +5038,7 @@
       sel.value = 'fit';
       return;
     }
-    const presets = ['75', '100', '125', '150', '200', '300'];
+    const presets = ['75', '100', '125', '150'];
     const rounded = String(Math.round(Number(viewScaleMode) || 100));
     if (presets.includes(rounded)) {
       if (customOpt) { customOpt.hidden = true; customOpt.value = ''; }
