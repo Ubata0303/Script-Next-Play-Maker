@@ -9187,8 +9187,52 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
       let tangentFrom = (tipPt.qArc || tipPt.cp)
         ? getCurveTipTangentFrom(prevPt, tipPt, Math.max(12, w * 4.5))
         : prevPt;
+      const getQuarterEllipseTrimT = (a, b, trimPx) => {
+        if (!a || !b || !b.qArc) return 1;
+        const N = 48, K = 0.55228475;
+        const cx = b.qArc === "hv" ? b.x : a.x, cy = b.qArc === "hv" ? a.y : b.y;
+        const c1x = a.x + (cx - a.x) * K, c1y = a.y + (cy - a.y) * K;
+        const c2x = b.x + (cx - b.x) * K, c2y = b.y + (cy - b.y) * K;
+        const evalPt = t => {
+          const mt = 1 - t;
+          return {
+            x: mt * mt * mt * a.x + 3 * mt * mt * t * c1x + 3 * mt * t * t * c2x + t * t * t * b.x,
+            y: mt * mt * mt * a.y + 3 * mt * mt * t * c1y + 3 * mt * t * t * c2y + t * t * t * b.y
+          };
+        };
+        let prev = { x: b.x, y: b.y }, prevT = 1, dist = 0;
+        for (let i = N - 1; i >= 0; i--) {
+          const t = i / N, pt = evalPt(t), step = Math.hypot(prev.x - pt.x, prev.y - pt.y);
+          if (dist + step >= trimPx && step > 1e-6) {
+            const frac = (trimPx - dist) / step;
+            return Math.max(0.05, Math.min(0.99, prevT + (t - prevT) * frac));
+          }
+          dist += step; prev = pt; prevT = t;
+        }
+        return 1;
+      };
+      const buildQuarterEllipseC = (a, b) => {
+        const k = 0.55228475;
+        const c1 = b.qArc === "hv" ? { x: a.x + k * (b.x - a.x), y: a.y } : { x: a.x, y: a.y + k * (b.y - a.y) };
+        const c2 = b.qArc === "hv" ? { x: b.x, y: b.y - k * (b.y - a.y) } : { x: b.x - k * (b.x - a.x), y: b.y };
+        if (typeof b.qArcTrimT === "number" && b.qArcTrimT > 0 && b.qArcTrimT < 1) {
+          const t = b.qArcTrimT, lerp = (u, v) => u + (v - u) * t;
+          const q1x = lerp(a.x, c1.x), q1y = lerp(a.y, c1.y);
+          const r1x = lerp(c1.x, c2.x), r1y = lerp(c1.y, c2.y);
+          const r2x = lerp(c2.x, b.x), r2y = lerp(c2.y, b.y);
+          const q2x = lerp(q1x, r1x), q2y = lerp(q1y, r1y);
+          const s1x = lerp(r1x, r2x), s1y = lerp(r1y, r2y);
+          const q3x = lerp(q2x, s1x), q3y = lerp(q2y, s1y);
+          return ` C ${q1x.toFixed(2)} ${q1y.toFixed(2)}, ${q2x.toFixed(2)} ${q2y.toFixed(2)}, ${q3x.toFixed(2)} ${q3y.toFixed(2)}`;
+        }
+        return ` C ${c1.x.toFixed(2)} ${c1.y.toFixed(2)}, ${c2.x.toFixed(2)} ${c2.y.toFixed(2)}, ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
+      };
       const drawPts = pts.map(p => ({ ...p }));
-      if (el.end === "arrow" && !tipPt.qArc) {
+      if (el.end === "arrow" && tipPt.qArc) {
+        const trim = Math.max(10, w * 3.4);
+        const trimT = getQuarterEllipseTrimT(prevPt, tipPt, trim);
+        if (trimT < 0.995) drawPts[drawPts.length - 1].qArcTrimT = trimT;
+      } else if (el.end === "arrow" && !tipPt.qArc) {
         const dx = tipPt.x - tangentFrom.x, dy = tipPt.y - tangentFrom.y, len = Math.hypot(dx, dy);
         const segLen = Math.hypot(tipPt.x - prevPt.x, tipPt.y - prevPt.y);
         if (len > 2 && segLen > 14) {
@@ -9214,10 +9258,7 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
           if (segS === "zigzag") d += appendZigzag(a, b);
           else if (segS === "loop") d += appendLoop(a, b);
           else if (b.qArc) {
-            const k = 0.55228475;
-            const c1 = b.qArc === "hv" ? { x: a.x + k * (b.x - a.x), y: a.y } : { x: a.x, y: a.y + k * (b.y - a.y) };
-            const c2 = b.qArc === "hv" ? { x: b.x, y: b.y - k * (b.y - a.y) } : { x: b.x - k * (b.x - a.x), y: b.y };
-            d += ` C ${c1.x.toFixed(2)} ${c1.y.toFixed(2)}, ${c2.x.toFixed(2)} ${c2.y.toFixed(2)}, ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
+            d += buildQuarterEllipseC(a, b);
           } else if (b.cp) {
             d += ` Q ${b.cp.x.toFixed(2)} ${b.cp.y.toFixed(2)}, ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
           } else {
@@ -9237,10 +9278,7 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
           if (segS === "zigzag") segD += appendZigzag(a, b);
           else if (segS === "loop") segD += appendLoop(a, b);
           else if (b.qArc) {
-            const k = 0.55228475;
-            const c1 = b.qArc === "hv" ? { x: a.x + k * (b.x - a.x), y: a.y } : { x: a.x, y: a.y + k * (b.y - a.y) };
-            const c2 = b.qArc === "hv" ? { x: b.x, y: b.y - k * (b.y - a.y) } : { x: b.x - k * (b.x - a.x), y: b.y };
-            segD += ` C ${c1.x.toFixed(2)} ${c1.y.toFixed(2)}, ${c2.x.toFixed(2)} ${c2.y.toFixed(2)}, ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
+            segD += buildQuarterEllipseC(a, b);
           } else if (b.cp) {
             segD += ` Q ${b.cp.x.toFixed(2)} ${b.cp.y.toFixed(2)}, ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
           } else {
