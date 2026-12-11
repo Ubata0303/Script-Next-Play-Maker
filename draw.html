@@ -5080,9 +5080,13 @@
     if (!cont) return;
     const baseW = VIEW_W * 0.85;
     const fitSize = getFitCanvasSize();
-    const minW = Math.min(fitSize.w * 0.65, baseW * 0.5);
     const maxW = baseW * 4.0;
-    const clampedW = Math.max(minW, Math.min(maxW, targetW));
+    if (targetW <= fitSize.w) {
+      viewScaleMode = 'fit';
+      fitFieldSvg();
+      return;
+    }
+    const clampedW = Math.min(maxW, targetW);
     const newPct = (clampedW / baseW) * 100;
 
     const oldRect = fieldSvg.getBoundingClientRect();
@@ -13054,6 +13058,12 @@
     cont.addEventListener('gestureend', e => {
       e.preventDefault();
       gestureActive = false;
+      const curW = fieldSvg.getBoundingClientRect().width;
+      const fitSize = getFitCanvasSize();
+      if (curW <= fitSize.w * 1.03) {
+        viewScaleMode = 'fit';
+        fitFieldSvg();
+      }
     }, { passive: false });
 
     cont.addEventListener('wheel', e => {
