@@ -2145,6 +2145,15 @@
         <span class="pm-tool-lbl">Text</span>
       </button>
 
+      <button class="pm-tool" data-pm-tool="readnum" title="リード番号を赤太字で連続配置（1→2→3→4 / 右クリック・Escで終了）">
+        <span class="pm-tool-icon">
+          <svg width="24" height="20" viewBox="0 0 28 22" fill="none">
+            <text x="14" y="15.5" text-anchor="middle" fill="#dc2626" font-family="Arial, sans-serif" font-size="11.5" font-weight="900" letter-spacing="-0.4">1·2·3</text>
+          </svg>
+        </span>
+        <span class="pm-tool-lbl">1·2·3</span>
+      </button>
+
       <!-- Line Segments (12 styles) -->
       <div class="pm-seg-cluster">
         <div class="pm-seg-row">
@@ -2937,7 +2946,11 @@
     { label: '$', shape: 'text' }
   ];
 
-  const DEFAULT_STAMPS = [];
+  const DEFAULT_STAMPS = [
+    'Jet Motion', 'Shift', 'MDM', 'Stack', 'Alert',
+    'Block Fake', 'TB Flash', 'IZ Lt', 'IZ Rt',
+    '2 or Less', '3 or Less'
+  ];
 
   /* Helper to build relative template elements (centered at dx=0 from hash, dy relative to LOS where +dy = backfield when dir='up') */
   function makeOlElements(cx, losY, dir) {
@@ -3490,6 +3503,14 @@
             state.fieldStyleVersion = 9;
             saveToStorage();
           }
+          if ((state.fieldStyleVersion || 1) < 10) {
+            if (!Array.isArray(state.calloutStamps)) state.calloutStamps = [];
+            DEFAULT_STAMPS.forEach(st => {
+              if (!state.calloutStamps.includes(st)) state.calloutStamps.push(st);
+            });
+            state.fieldStyleVersion = 10;
+            saveToStorage();
+          }
           state.currentCardIdx = clamp(state.currentCardIdx || 0, 0, state.cards.length - 1);
           return;
         }
@@ -3500,7 +3521,7 @@
     state = {
       cards: [createStarterCard('#00')],
       currentCardIdx: 0,
-      fieldStyleVersion: 9,
+      fieldStyleVersion: 10,
       templates: [],
       offSymbols: deepClone(DEFAULT_OFF_SYMBOLS),
       defSymbols: deepClone(DEFAULT_DEF_SYMBOLS),
@@ -3541,6 +3562,7 @@
     saveToStorage();
     renderAll();
     updateUndoButtons();
+    if (activeTool === 'readnum') updateModeHint();
   }
 
   function redo() {
@@ -3560,6 +3582,7 @@
     saveToStorage();
     renderAll();
     updateUndoButtons();
+    if (activeTool === 'readnum') updateModeHint();
   }
 
   function updateUndoButtons() {
@@ -4119,7 +4142,7 @@
   function shiftCardElementsY(card, dy) {
     if (!card || !dy || !Array.isArray(card.elements)) return;
     card.elements.forEach(el => {
-      if (!el) return;
+      if (!el || el.isPageBadge) return;
       if (typeof el.y === 'number') el.y = Number((el.y + dy).toFixed(2));
       if (Array.isArray(el.points)) {
         el.points.forEach(pt => {
@@ -5802,7 +5825,7 @@
           x: clampX(pt.x),
           y: clampY(pt.y),
           text: activePlacement.label,
-          color: activeColor,
+          color: activePlacement.color || activeColor,
           size: 18,
           bold: true
         };
@@ -5843,6 +5866,31 @@
       syncInspector();
       openInlineEditor(newEl, e.clientX, e.clientY);
       setTool('select');
+      return;
+    }
+
+    // 3b. Red Read Number Sequential Stamp Tool (1 -> 2 -> 3 -> 4 ...)
+    if (activeTool === 'readnum') {
+      if (e.button === 2) {
+        e.preventDefault();
+        suppressNextContextMenu = true;
+        setTool('select');
+        return;
+      }
+      e.preventDefault();
+      pushUndo();
+      const nextNum = getNextReadNumber(card);
+      const newEl = {
+        id: uid(), type: 'text', side: 'def',
+        x: clampX(pt.x), y: clampY(pt.y),
+        text: String(nextNum), color: '#dc2626', size: 20, bold: true
+      };
+      card.elements.push(newEl);
+      selectedIds = new Set([newEl.id]);
+      saveToStorage();
+      renderCanvas();
+      syncInspector();
+      updateModeHint();
       return;
     }
 
@@ -6760,6 +6808,22 @@
     syncInspector();
   }
 
+  function getNextReadNumber(card) {
+    let maxN = 0;
+    const elems = (card && Array.isArray(card.elements)) ? card.elements : [];
+    for (const el of elems) {
+      if (!el || el.type !== 'text') continue;
+      const t = String(el.text || '').trim();
+      if (!/^[1-9]\d?$/.test(t)) continue;
+      const col = String(el.color || '').toLowerCase();
+      if (col === '#dc2626' || col === '#ef4444' || col === 'red') {
+        const n = parseInt(t, 10);
+        if (n > maxN) maxN = n;
+      }
+    }
+    return maxN + 1;
+  }
+
   function updateModeHint() {
     const hint = document.getElementById('modeHint');
     const txt = document.getElementById('modeHintText');
@@ -6803,6 +6867,14 @@
       btnUndoPt.style.display = 'none';
       btnCan.style.display = 'none';
       txt.textContent = '手書きペン: ドラッグで自由に描くと、離した瞬間に自動で綺麗な直線・折れ線・曲線に補正されます';
+    } else if (activeTool === 'readnum') {
+      hint.classList.add('visible');
+      btnFin.style.display = 'none';
+      btnCurv.style.display = 'none';
+      btnUndoPt.style.display = 'none';
+      btnCan.style.display = 'none';
+      const nextNum = getNextReadNumber(getCard());
+      txt.textContent = `リード番号配置: クリックで赤「${nextNum}」を配置（連続配置可／右クリック・Escで終了）`;
     } else if (activeTool === 'zone') {
       hint.classList.add('visible');
       btnFin.style.display = 'none';
@@ -7088,6 +7160,7 @@
     const mapY = y => clampY(newLos - (y - oldLos));
 
     for (const el of card.elements) {
+      if (el.isPageBadge) continue;
       if (el.type === 'player' || el.type === 'text' || el.type === 'zone') {
         el.y = mapY(el.y);
       } else if (el.points) {
@@ -7110,6 +7183,7 @@
     const cx = HASH_X.M;
     const mapX = x => clampX(2 * cx - x);
     for (const el of card.elements) {
+      if (el.isPageBadge) continue;
       if (el.type === 'player' || el.type === 'text' || el.type === 'zone') {
         el.x = mapX(el.x);
       } else if (el.points) {
@@ -7133,7 +7207,7 @@
   let editingTemplateId = null;
 
   function extractElementsForScope(card, scope) {
-    let els = deepClone(card.elements);
+    let els = deepClone((card.elements || []).filter(e => !(e && e.isPageBadge)));
     if (scope === 'off') {
       const offIds = new Set(els.filter(e => e.side === 'off').map(e => e.id));
       els = els.filter(e => e.side === 'off' || offIds.has(e.anchorStartId));
@@ -7223,7 +7297,8 @@
     const cloned = cloneTemplateElementsForCard(tpl, card.hash, card.offenseDir);
 
     if (tpl.scope === 'full') {
-      card.elements = cloned;
+      const preservedBadges = (card.elements || []).filter(el => el && el.isPageBadge === true);
+    card.elements = [...cloned, ...preservedBadges];
     } else {
       const side = tpl.scope;
       const removedIds = new Set(card.elements.filter(e => e.side === side).map(e => e.id));
@@ -7321,13 +7396,16 @@
       const btn = document.createElement('button');
       btn.className = 'symbol-chip text-chip';
       btn.textContent = txt;
-      btn.title = 'クリックしてフィールドに配置 (右クリックで削除)';
-      btn.addEventListener('click', () => setPlacement({ kind: 'stamp', label: txt }, btn));
+      btn.style.color = '#dc2626';
+      btn.style.fontWeight = '800';
+      btn.title = 'クリックして赤太字でフィールドに配置 (右クリックで削除)';
+      btn.addEventListener('click', () => setPlacement({ kind: 'stamp', label: txt, color: '#dc2626' }, btn));
       btn.addEventListener('contextmenu', e => {
         e.preventDefault();
         if (confirm(`スタンプ「${txt}」を削除しますか？`)) {
           state.calloutStamps.splice(idx, 1);
           saveToStorage();
+          if (typeof pushSharedTemplates === 'function') pushSharedTemplates(true);
           renderPalettes();
         }
       });
@@ -7589,6 +7667,7 @@
     state.currentCardIdx = clamp(idx, 0, state.cards.length - 1);
     saveToStorage();
     renderAll();
+    if (activeTool === 'readnum') updateModeHint();
     if (typeof updateCloudPresence === 'function') updateCloudPresence();
   }
 
@@ -7622,6 +7701,45 @@
     renderDeckList();
   }
 
+  function syncCardPageBadgeElement(card, pageNum, total) {
+    if (!card) return;
+    if (!Array.isArray(card.elements)) card.elements = [];
+    const isBadgeEl = el => !!(
+      el && el.type === 'text' && (
+        el.isPageBadge === true ||
+        (/^\d+\s*\/\s*\d+$/.test(String(el.text || '').trim()) && Number(el.x) < FIELD_LEFT + 130 && Number(el.y) < FIELD_TOP + 100)
+      )
+    );
+    if (total > 1) {
+      const label = `${pageNum}/${total}`;
+      const existing = card.elements.filter(isBadgeEl);
+      if (existing.length > 0) {
+        const primary = existing[0];
+        primary.text = label;
+        primary.isPageBadge = true;
+        if (existing.length > 1) {
+          const dropIds = new Set(existing.slice(1).map(e => e.id));
+          card.elements = card.elements.filter(e => !dropIds.has(e.id));
+        }
+      } else {
+        card.elements.push({
+          id: uid(),
+          type: 'text',
+          side: 'def',
+          x: FIELD_LEFT + 44,
+          y: FIELD_TOP + 34,
+          text: label,
+          color: '#111827',
+          size: 28,
+          bold: true,
+          isPageBadge: true
+        });
+      }
+    } else {
+      card.elements = card.elements.filter(el => !(el && el.type === 'text' && el.isPageBadge === true));
+    }
+  }
+
   function refreshSiblingPageSuffixes(srcKey) {
     const nk = normalizeDrawingKey(srcKey || '');
     if (!nk) return;
@@ -7629,15 +7747,16 @@
     sibs.sort((a, b) => (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1));
     const total = sibs.length;
     sibs.forEach((c, i) => {
-      const pNum = Number(c.pageIdx) || (i + 1);
+      const displayNum = i + 1;
       if (typeof c.titleLine === 'string' && c.titleLine) {
         const cleanTitle = c.titleLine.replace(/\s*\(\d+\s*\/\s*\d+\)\s*$/, '').trim();
-        c.titleLine = total > 1 ? `${cleanTitle} (${pNum}/${total})` : cleanTitle;
+        c.titleLine = total > 1 ? `${cleanTitle} (${displayNum}/${total})` : cleanTitle;
       }
       if (typeof c._deckLabel === 'string' && c._deckLabel) {
         const cleanDeck = c._deckLabel.replace(/\s+\d+\s*\/\s*\d+\s*$/, '').trim();
-        c._deckLabel = total > 1 ? `${cleanDeck} ${pNum}/${total}` : cleanDeck;
+        c._deckLabel = total > 1 ? `${cleanDeck} ${displayNum}/${total}` : cleanDeck;
       }
+      syncCardPageBadgeElement(c, displayNum, total);
     });
   }
 
@@ -9495,6 +9614,7 @@
     saveToStorage();
     renderCanvas();
     syncInspector();
+    if (activeTool === 'readnum') updateModeHint();
   }
 
   function duplicateSelected() {
@@ -9506,6 +9626,7 @@
     selEls.forEach(el => {
       const copy = deepClone(el);
       copy.id = uid();
+      if (copy.isPageBadge) delete copy.isPageBadge;
       copy.anchorStartId = null;
       copy.anchorEndId = null;
       if (copy.type === 'player' || copy.type === 'text' || copy.type === 'zone') {
@@ -9535,9 +9656,10 @@
     fieldSvg.addEventListener('pointercancel', handlePointerUp);
     fieldSvg.addEventListener('dblclick', handleDoubleClick);
     fieldSvg.addEventListener('contextmenu', e => {
-      if (suppressNextContextMenu || lineDraft) {
+      if (suppressNextContextMenu || lineDraft || activeTool === 'readnum') {
         e.preventDefault();
         suppressNextContextMenu = false;
+        if (activeTool === 'readnum') setTool('select');
       }
     });
 
@@ -9568,6 +9690,10 @@
     document.querySelectorAll('[data-pm-tool]').forEach(btn => {
       btn.addEventListener('click', () => {
         if (typeof previewingTpl !== 'undefined' && previewingTpl) closeTplPreview();
+        if (btn.dataset.pmTool === 'readnum' && activeTool === 'readnum') {
+          setTool('select');
+          return;
+        }
         setTool(btn.dataset.pmTool);
       });
     });
@@ -9898,6 +10024,7 @@
       if (lbl && lbl.trim()) {
         state.calloutStamps.push(lbl.trim());
         saveToStorage();
+        if (typeof pushSharedTemplates === 'function') pushSharedTemplates(true);
         renderPalettes();
       }
     });
@@ -12188,7 +12315,11 @@
         isApplyingRemote = true;
         state.templates = data.templates;
         if (Array.isArray(data.offSymbols)) state.offSymbols = data.offSymbols;
-        if (Array.isArray(data.calloutStamps)) state.calloutStamps = data.calloutStamps;
+        if (Array.isArray(data.calloutStamps)) {
+          if (data.calloutStamps.length > 0 || data.calloutStampsSeeded) {
+            state.calloutStamps = data.calloutStamps;
+          }
+        }
         if (Array.isArray(data.customFormations)) state.customFormations = data.customFormations;
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
         renderPalettes();
@@ -12206,6 +12337,7 @@
         templates: state.templates,
         offSymbols: state.offSymbols,
         calloutStamps: state.calloutStamps,
+        calloutStampsSeeded: true,
         customFormations: state.customFormations || [],
         updatedAt: Date.now(),
         updatedBy: getCloudUserName(),
@@ -12879,7 +13011,8 @@
       if (el.anchorStartId) el.anchorStartId = idMap[el.anchorStartId] || null;
       if (el.anchorEndId) el.anchorEndId = idMap[el.anchorEndId] || null;
     });
-    card.elements = cloned;
+    const preservedBadges = (card.elements || []).filter(el => el && el.isPageBadge === true);
+    card.elements = [...cloned, ...preservedBadges];
     selectedIds.clear();
     hashBaseSnapshot = null;
     saveToStorage();
@@ -13005,7 +13138,7 @@
       hash: card.hash || 'R',
       offenseDir: card.offenseDir || 'up',
       fieldMode: card.fieldMode || 'normal',
-      elements: deepClone(card.elements)
+      elements: deepClone(card.elements.filter(el => !(el && el.isPageBadge)))
     });
     saveToStorage();
     if (typeof pushSharedTemplates === 'function') pushSharedTemplates(true);
