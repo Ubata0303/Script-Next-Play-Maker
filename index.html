@@ -7716,7 +7716,6 @@ function initFirebaseCloud() {
     CLOUD_STATE.auth = firebase.auth();
     CLOUD_STATE.db = firebase.firestore();
     try { CLOUD_STATE.db.settings({ experimentalAutoDetectLongPolling: true }); } catch (_) {}
-    try { CLOUD_STATE.db.enablePersistence({ synchronizeTabs: true }).catch(() => {}); } catch (_) {}
     CLOUD_STATE.initialized = true;
     CLOUD_STATE.auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
   } catch (err) {

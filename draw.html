@@ -10643,7 +10643,6 @@
       fbAuth = firebase.auth();
       fbDb = firebase.firestore();
       try { fbDb.settings({ experimentalAutoDetectLongPolling: true }); } catch (_) {}
-      try { fbDb.enablePersistence({ synchronizeTabs: true }).catch(() => {}); } catch (_) {}
       fbAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
       fbAuth.onAuthStateChanged(user => {
         cloudUser = user || null;
