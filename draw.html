@@ -887,16 +887,16 @@
   .canvas-container {
     flex: 1;
     display: flex;
-    align-items: center;
-    justify-content: center;
+    align-items: flex-start;
+    justify-content: flex-start;
     padding: 12px;
     overflow: hidden;
     position: relative;
   }
 
   .card-paper {
-    width: 100%;
-    height: 100%;
+    margin: auto;
+    flex-shrink: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -2060,12 +2060,15 @@
         <span class="pm-tool-lbl">Print</span>
       </button>
       <div class="pm-scale-wrap">
-        <select class="pm-scale-select" id="selViewScale" title="表示倍率">
+        <select class="pm-scale-select" id="selViewScale" title="表示倍率（キャンバス上でピンチ拡大縮小・Cmd+0でFit）">
           <option value="fit" selected>Fit</option>
           <option value="75">75 %</option>
           <option value="100">100 %</option>
           <option value="125">125 %</option>
           <option value="150">150 %</option>
+          <option value="200">200 %</option>
+          <option value="300">300 %</option>
+          <option id="optCustomScale" value="" hidden></option>
         </select>
         <span class="pm-tool-lbl">View Scale</span>
       </div>
@@ -2333,19 +2336,21 @@
       <div class="gallery-grid" id="galleryGrid"></div>
     </div>
 
+    <!-- Pinned Canvas Overlays (stay visible when canvas is zoomed/scrolled) -->
+    <div class="presence-pill" id="presencePill">
+      <span class="presence-dot"></span>
+      <span id="presenceText"></span>
+    </div>
+    <div class="mode-hint" id="modeHint">
+      <span id="modeHintText">選手または空白をクリックして描画開始</span>
+      <button class="btn sm primary" id="btnFinishPoly" style="display:none;">✓ 完了</button>
+      <button class="btn sm" id="btnDraftCurveToggle" style="display:none;" title="次の線を曲線／直線に切替 (C)">↪ 曲線に切替</button>
+      <button class="btn sm" id="btnDraftUndoPt" style="display:none;" title="直前の角を1点戻す (Backspace)">↶ 1点戻す</button>
+      <button class="btn sm danger" id="btnCancelPoly" style="display:none;">✕ 中止</button>
+    </div>
+
     <!-- SVG Field Canvas -->
     <div class="canvas-container" id="canvasContainer">
-      <div class="presence-pill" id="presencePill">
-        <span class="presence-dot"></span>
-        <span id="presenceText"></span>
-      </div>
-      <div class="mode-hint" id="modeHint">
-        <span id="modeHintText">選手または空白をクリックして描画開始</span>
-        <button class="btn sm primary" id="btnFinishPoly" style="display:none;">✓ 完了</button>
-        <button class="btn sm" id="btnDraftCurveToggle" style="display:none;" title="次の線を曲線／直線に切替 (C)">↪ 曲線に切替</button>
-        <button class="btn sm" id="btnDraftUndoPt" style="display:none;" title="直前の角を1点戻す (Backspace)">↶ 1点戻す</button>
-        <button class="btn sm danger" id="btnCancelPoly" style="display:none;">✕ 中止</button>
-      </div>
       <div class="card-paper">
         <svg id="fieldSvg" viewBox="0 0 1188 840" xmlns="http://www.w3.org/2000/svg"></svg>
       </div>
@@ -5011,31 +5016,97 @@
   ======================================================================== */
   const fieldSvg = document.getElementById('fieldSvg');
 
+  function getFitCanvasSize() {
+    const cont = document.getElementById('canvasContainer');
+    const ratio = VIEW_W / VIEW_H;
+    const pad = 24;
+    const availW = Math.max(240, (cont ? cont.clientWidth : 900) - pad);
+    const availH = Math.max(140, (cont ? cont.clientHeight : 640) - pad);
+    let w = availW;
+    let h = availW / ratio;
+    if (h > availH) {
+      h = availH;
+      w = availH * ratio;
+    }
+    return { w: Math.floor(w), h: Math.floor(h) };
+  }
+
+  function syncViewScaleSelect() {
+    const sel = document.getElementById('selViewScale');
+    const customOpt = document.getElementById('optCustomScale');
+    if (!sel) return;
+    if (viewScaleMode === 'fit') {
+      if (customOpt) { customOpt.hidden = true; customOpt.value = ''; }
+      sel.value = 'fit';
+      return;
+    }
+    const presets = ['75', '100', '125', '150', '200', '300'];
+    const rounded = String(Math.round(Number(viewScaleMode) || 100));
+    if (presets.includes(rounded)) {
+      if (customOpt) { customOpt.hidden = true; customOpt.value = ''; }
+      sel.value = rounded;
+    } else if (customOpt) {
+      customOpt.value = rounded;
+      customOpt.textContent = rounded + ' %';
+      customOpt.hidden = false;
+      sel.value = rounded;
+    }
+  }
+
   function fitFieldSvg() {
     const cont = document.getElementById('canvasContainer');
     if (!cont) return;
     const ratio = VIEW_W / VIEW_H;
     if (viewScaleMode === 'fit') {
       cont.style.overflow = 'hidden';
-      const pad = 20;
-      const availW = Math.max(240, cont.clientWidth - pad);
-      const availH = Math.max(140, cont.clientHeight - pad);
-      let w = availW;
-      let h = availW / ratio;
-      if (h > availH) {
-        h = availH;
-        w = availH * ratio;
-      }
-      fieldSvg.style.width = Math.floor(w) + 'px';
-      fieldSvg.style.height = Math.floor(h) + 'px';
+      const { w, h } = getFitCanvasSize();
+      fieldSvg.style.width = w + 'px';
+      fieldSvg.style.height = h + 'px';
+      cont.scrollLeft = 0;
+      cont.scrollTop = 0;
     } else {
       cont.style.overflow = 'auto';
-      const pct = Number(viewScaleMode) / 100 || 1;
+      const pct = Math.max(50, Math.min(400, Number(viewScaleMode) || 100)) / 100;
       const w = Math.floor(VIEW_W * 0.85 * pct);
       const h = Math.floor(w / ratio);
       fieldSvg.style.width = w + 'px';
       fieldSvg.style.height = h + 'px';
     }
+    syncViewScaleSelect();
+  }
+
+  function zoomCanvasToWidth(targetW, anchorClientX, anchorClientY) {
+    const cont = document.getElementById('canvasContainer');
+    if (!cont) return;
+    const baseW = VIEW_W * 0.85;
+    const fitSize = getFitCanvasSize();
+    const minW = Math.min(fitSize.w * 0.65, baseW * 0.5);
+    const maxW = baseW * 4.0;
+    const clampedW = Math.max(minW, Math.min(maxW, targetW));
+    const newPct = (clampedW / baseW) * 100;
+
+    const oldRect = fieldSvg.getBoundingClientRect();
+    const contRect = cont.getBoundingClientRect();
+    const ax = (typeof anchorClientX === 'number' && !isNaN(anchorClientX)) ? anchorClientX : (contRect.left + contRect.width / 2);
+    const ay = (typeof anchorClientY === 'number' && !isNaN(anchorClientY)) ? anchorClientY : (contRect.top + contRect.height / 2);
+    const relX = oldRect.width > 0 ? (ax - oldRect.left) / oldRect.width : 0.5;
+    const relY = oldRect.height > 0 ? (ay - oldRect.top) / oldRect.height : 0.5;
+
+    viewScaleMode = String(Number(newPct.toFixed(2)));
+    const ratio = VIEW_W / VIEW_H;
+    cont.style.overflow = 'auto';
+    fieldSvg.style.width = Math.round(clampedW) + 'px';
+    fieldSvg.style.height = Math.round(clampedW / ratio) + 'px';
+
+    const newRect = fieldSvg.getBoundingClientRect();
+    cont.scrollLeft += (newRect.left + relX * newRect.width) - ax;
+    cont.scrollTop += (newRect.top + relY * newRect.height) - ay;
+    syncViewScaleSelect();
+  }
+
+  function zoomCanvasByFactor(factor, anchorClientX, anchorClientY) {
+    const curW = fieldSvg.getBoundingClientRect().width || getFitCanvasSize().w;
+    zoomCanvasToWidth(curW * factor, anchorClientX, anchorClientY);
   }
 
   function clientToSvg(clientX, clientY) {
@@ -12932,8 +13003,83 @@
   fitFieldSvg();
   window.addEventListener('resize', fitFieldSvg);
   if (typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(fitFieldSvg).observe(document.getElementById('canvasContainer'));
+    new ResizeObserver(() => {
+      if (viewScaleMode === 'fit') fitFieldSvg();
+    }).observe(document.getElementById('canvasContainer'));
   }
+
+  // Smooth pinch-to-zoom ONLY inside the canvas frame (Safari gesture + Chrome/Firefox ctrl+wheel)
+  (function bindCanvasZoom() {
+    const cont = document.getElementById('canvasContainer');
+    if (!cont) return;
+    let gestureActive = false;
+    let gestureBaseW = 0;
+    let lastPointerX = null;
+    let lastPointerY = null;
+
+    cont.addEventListener('pointermove', e => {
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+    }, { passive: true });
+
+    const resolveAnchor = e => {
+      if (e && (e.clientX || e.clientY)) return { x: e.clientX, y: e.clientY };
+      if (lastPointerX !== null && lastPointerY !== null) return { x: lastPointerX, y: lastPointerY };
+      const r = cont.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    };
+
+    cont.addEventListener('scroll', () => {
+      if (typeof inlineTarget !== 'undefined' && inlineTarget && typeof closeInlineEditor === 'function') {
+        closeInlineEditor(true);
+      }
+    }, { passive: true });
+
+    cont.addEventListener('gesturestart', e => {
+      e.preventDefault();
+      if (typeof inlineTarget !== 'undefined' && inlineTarget && typeof closeInlineEditor === 'function') {
+        closeInlineEditor(true);
+      }
+      gestureActive = true;
+      gestureBaseW = fieldSvg.getBoundingClientRect().width || getFitCanvasSize().w;
+    }, { passive: false });
+
+    cont.addEventListener('gesturechange', e => {
+      e.preventDefault();
+      if (!gestureActive) return;
+      const a = resolveAnchor(e);
+      zoomCanvasToWidth(gestureBaseW * (e.scale || 1), a.x, a.y);
+    }, { passive: false });
+
+    cont.addEventListener('gestureend', e => {
+      e.preventDefault();
+      gestureActive = false;
+    }, { passive: false });
+
+    cont.addEventListener('wheel', e => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        if (gestureActive) return;
+        if (typeof inlineTarget !== 'undefined' && inlineTarget && typeof closeInlineEditor === 'function') {
+          closeInlineEditor(true);
+        }
+        const a = resolveAnchor(e);
+        const factor = Math.exp(-e.deltaY * 0.01);
+        zoomCanvasByFactor(factor, a.x, a.y);
+      }
+    }, { passive: false });
+
+    window.addEventListener('keydown', e => {
+      const tag = document.activeElement && document.activeElement.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if ((e.metaKey || e.ctrlKey) && e.key === '0') {
+        e.preventDefault();
+        viewScaleMode = 'fit';
+        fitFieldSvg();
+        showToast('表示倍率を Fit に戻しました');
+      }
+    });
+  })();
 })();
 </script>
 </body>
