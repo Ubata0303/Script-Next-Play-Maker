@@ -4836,9 +4836,14 @@ function wireComboBox(key) {
   };
   inp.addEventListener("focus", openThis);
   inp.addEventListener("click", e => { e.stopPropagation(); openThis(); });
+  let _comboPoolTimer = null;
   inp.addEventListener("input", () => {
     renderComboMenu(key);
-    renderPracticePool();
+    if (_comboPoolTimer) clearTimeout(_comboPoolTimer);
+    _comboPoolTimer = setTimeout(() => {
+      _comboPoolTimer = null;
+      renderPracticePool();
+    }, 90);
   });
   menu.addEventListener("click", e => e.stopPropagation());
 }
@@ -5376,11 +5381,19 @@ function buildFormattedPracticeRow(row, index) {
   return obj;
 }
 
+let _histCountsCacheSig = "";
+let _histCountsCacheVal = null;
+
 function getPracticeHistoryCounts() {
   const list = loadPracticeHistory();
+  const baseDepth = getDepthCount();
+  const sig = baseDepth + "|" + list.map(e => `${e.id || ""}:${e.updatedAt || e.createdAt || 0}:${(e.rows || []).length}`).join(",");
+  if (_histCountsCacheVal && _histCountsCacheSig === sig) {
+    return _histCountsCacheVal;
+  }
   const bySnap = {};
   const byPlay = {};
-  let maxDepthUsed = getDepthCount();
+  let maxDepthUsed = baseDepth;
   list.forEach(entry => {
     (entry.rows || []).forEach((r, ri) => {
       const dp = r.depth || (Math.floor(ri / 4) % 2 === 0 ? "1st" : "2nd");
@@ -5399,7 +5412,9 @@ function getPracticeHistoryCounts() {
       }
     });
   });
-  return { bySnap, byPlay, maxDepthUsed };
+  _histCountsCacheSig = sig;
+  _histCountsCacheVal = { bySnap, byPlay, maxDepthUsed };
+  return _histCountsCacheVal;
 }
 
 function renderPracticePool() {
@@ -8909,7 +8924,23 @@ window.pbOpenHistoryDraw = function(histId) {
   window.open(`draw.html?${params.toString()}`, "_blank");
 };
 
+const _SCOUT_SVG_CACHE = new Map();
+const _SCOUT_SVG_CACHE_MAX = 250;
+
 function renderScoutDrawingSvg(card, titleOverride = "") {
+  let _svgCacheKey = null;
+  try {
+    _svgCacheKey = JSON.stringify({ t: titleOverride || "", r: Array.isArray(RAW_DATA) ? RAW_DATA.length : 0, c: card });
+    const hit = _SCOUT_SVG_CACHE.get(_svgCacheKey);
+    if (hit) {
+      // Refresh LRU order
+      _SCOUT_SVG_CACHE.delete(_svgCacheKey);
+      _SCOUT_SVG_CACHE.set(_svgCacheKey, hit);
+      return hit.cloneNode(true);
+    }
+  } catch (_) {
+    _svgCacheKey = null;
+  }
   const SVG_NS = "http://www.w3.org/2000/svg";
   const VIEW_W = 1188, VIEW_H = 840;
   const FIELD_LEFT = 116.34, FIELD_RIGHT = 1071.66, FIELD_W = 955.32;
@@ -9554,6 +9585,13 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
     drawNote(card.noteBoxRight, NOTE_MID_X + 12, NOTE_BOX_TOP + 29);
   }
 
+  if (_svgCacheKey) {
+    if (_SCOUT_SVG_CACHE.size >= _SCOUT_SVG_CACHE_MAX) {
+      const oldestKey = _SCOUT_SVG_CACHE.keys().next().value;
+      _SCOUT_SVG_CACHE.delete(oldestKey);
+    }
+    _SCOUT_SVG_CACHE.set(_svgCacheKey, svg.cloneNode(true));
+  }
   return svg;
 }
 

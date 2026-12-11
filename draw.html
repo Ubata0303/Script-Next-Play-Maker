@@ -3337,12 +3337,25 @@
     return JSON.parse(JSON.stringify(obj));
   }
 
-  function saveToStorage() {
+  let _lsSaveTimer = null;
+  let _lsDirty = false;
+  function flushLocalStorageSave() {
+    if (_lsSaveTimer) { clearTimeout(_lsSaveTimer); _lsSaveTimer = null; }
+    if (!_lsDirty) return;
+    _lsDirty = false;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (e) {
       console.warn('localStorage save failed', e);
     }
+  }
+  window.addEventListener('pagehide', flushLocalStorageSave);
+  window.addEventListener('beforeunload', flushLocalStorageSave);
+
+  function saveToStorage() {
+    _lsDirty = true;
+    if (_lsSaveTimer) clearTimeout(_lsSaveTimer);
+    _lsSaveTimer = setTimeout(flushLocalStorageSave, 350);
     if (typeof scheduleCloudSync === 'function') scheduleCloudSync();
   }
 
@@ -6068,7 +6081,7 @@
           }
         }
       }
-      renderCanvas();
+      scheduleRenderCanvas();
     } else if (dragState.kind === 'line-vertex') {
       if (!dragState.moved) {
         if (Math.hypot(pt.x - dragState.start.x, pt.y - dragState.start.y) < 3) return;
@@ -6098,13 +6111,13 @@
         const near = findDirectHitPlayer(pt);
         el.anchorEndId = (near && near.id !== el.anchorStartId) ? near.id : null;
       }
-      renderCanvas();
+      scheduleRenderCanvas();
     } else if (dragState.kind === 'line-cp') {
       const el = dragState.el;
       const p = el.points[dragState.ptIdx];
       if (p) {
         p.cp = { x: clampX(pt.x), y: clampY(pt.y) };
-        renderCanvas();
+        scheduleRenderCanvas();
       }
     } else if (dragState.kind === 'zone-resize') {
       const el = dragState.el;
@@ -6114,14 +6127,14 @@
       el.y = (a.y + cy) / 2;
       el.rx = Math.max(14, Math.abs(cx - a.x) / 2);
       el.ry = Math.max(14, Math.abs(cy - a.y) / 2);
-      renderCanvas();
+      scheduleRenderCanvas();
     } else if (dragState.kind === 'draw-zone') {
       const el = dragState.el;
       el.x = (dragState.start.x + pt.x) / 2;
       el.y = (dragState.start.y + pt.y) / 2;
       el.rx = Math.max(22, Math.abs(pt.x - dragState.start.x) / 2);
       el.ry = Math.max(18, Math.abs(pt.y - dragState.start.y) / 2);
-      renderCanvas();
+      scheduleRenderCanvas();
     } else if (dragState.kind === 'draw-zone-drop') {
       dragState.zone.x = clampX(pt.x);
       dragState.zone.y = clampY(pt.y);
@@ -6136,17 +6149,17 @@
       } else {
         dragState.line.points[1] = { x: pt.x, y: pt.y };
       }
-      renderCanvas();
+      scheduleRenderCanvas();
     } else if (dragState.kind === 'draw-pen') {
       const pts = dragState.el.points;
       const last = pts[pts.length - 1];
       if (Math.hypot(pt.x - last.x, pt.y - last.y) >= 6) {
         pts.push({ x: pt.x, y: pt.y });
-        renderCanvas();
+        scheduleRenderCanvas();
       }
     } else if (dragState.kind === 'marquee') {
       dragState.curr = pt;
-      renderCanvas();
+      scheduleRenderCanvas();
     }
   }
 
@@ -7849,7 +7862,20 @@
     }
   }
 
+  let _renderCanvasRaf = 0;
+  function scheduleRenderCanvas() {
+    if (_renderCanvasRaf) return;
+    _renderCanvasRaf = requestAnimationFrame(() => {
+      _renderCanvasRaf = 0;
+      renderCanvas();
+    });
+  }
+
   function renderCanvas() {
+    if (_renderCanvasRaf) {
+      cancelAnimationFrame(_renderCanvasRaf);
+      _renderCanvasRaf = 0;
+    }
     if (typeof previewingTpl !== 'undefined' && previewingTpl && previewingTpl.previewCard) {
       renderCardToSvg(fieldSvg, previewingTpl.previewCard, { interactive: true });
       return;
