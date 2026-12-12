@@ -7029,6 +7029,42 @@ function renderWorkspaceSelector() {
 }
 
 const FIRESTORE_FREE_BYTES = 1024 * 1024 * 1024; // 1 GiB
+const CLOUD_USAGE_CACHE_KEY = "scout_cloud_usage_cache_v1";
+
+function calcJsonBytes(obj) {
+  try {
+    return new Blob([JSON.stringify(obj)]).size;
+  } catch (_) {
+    try { return JSON.stringify(obj).length; } catch (__) { return 0; }
+  }
+}
+
+function loadCloudUsageCache() {
+  try {
+    const raw = localStorage.getItem(CLOUD_USAGE_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        if (!parsed.workspaces || typeof parsed.workspaces !== "object") parsed.workspaces = {};
+        return parsed;
+      }
+    }
+  } catch (_) {}
+  return { updatedAt: 0, workspaces: {}, settingsBytes: null, publishedBytes: null, publishedCount: null };
+}
+
+function saveCloudUsageCache(cache) {
+  try {
+    localStorage.setItem(CLOUD_USAGE_CACHE_KEY, JSON.stringify(cache));
+  } catch (_) {}
+}
+
+function updateCachedWsUsage(wsId, patch) {
+  if (!wsId) return;
+  const cache = loadCloudUsageCache();
+  cache.workspaces[wsId] = { ...(cache.workspaces[wsId] || {}), ...patch };
+  saveCloudUsageCache(cache);
+}
 
 function estimateWorkspaceUsage(w) {
   if (!w) return { excel: 0, fbd: 0, pdf: 0, total: 0 };
@@ -7057,6 +7093,67 @@ function formatCloudBytes(bytes) {
   return bytes + " B";
 }
 
+function computeCloudUsageSummary() {
+  const cache = loadCloudUsageCache();
+  let grandTotal = 0;
+  let hasUnmeasured = false;
+  const wsItems = CLOUD_STATE.workspaces.map(w => {
+    const base = estimateWorkspaceUsage(w);
+    const c = (cache.workspaces && cache.workspaces[w.id]) || {};
+    const isCurrent = w.id === CLOUD_STATE.wsId;
+    const hasDrawings = typeof c.drawings === "number";
+    const hasHistory = typeof c.history === "number";
+    const drawings = hasDrawings ? c.drawings : 0;
+    const drawingsCount = typeof c.drawingsCount === "number" ? c.drawingsCount : 0;
+    let history = hasHistory ? c.history : 0;
+    let historyCount = typeof c.historyCount === "number" ? c.historyCount : 0;
+    if (isCurrent && !hasHistory && Array.isArray(CLOUD_STATE.history)) {
+      history = CLOUD_STATE.history.length ? calcJsonBytes(CLOUD_STATE.history) : 0;
+      historyCount = CLOUD_STATE.history.length;
+    }
+    if (!hasDrawings || (!hasHistory && !isCurrent)) hasUnmeasured = true;
+    const total = base.total + drawings + history;
+    grandTotal += total;
+    return {
+      id: w.id,
+      name: w.name || w.id,
+      isCurrent,
+      excel: base.excel,
+      fbd: base.fbd,
+      pdf: base.pdf,
+      drawings,
+      drawingsCount,
+      hasDrawings,
+      history,
+      historyCount,
+      hasHistory: hasHistory || isCurrent,
+      total
+    };
+  });
+
+  const hasSettings = typeof cache.settingsBytes === "number";
+  const settingsBytes = hasSettings ? cache.settingsBytes : 0;
+  const hasPublished = typeof cache.publishedBytes === "number";
+  const publishedBytes = hasPublished ? cache.publishedBytes : 0;
+  const publishedCount = typeof cache.publishedCount === "number" ? cache.publishedCount : 0;
+  if (!hasSettings || !hasPublished) hasUnmeasured = true;
+
+  grandTotal += settingsBytes + publishedBytes;
+  const pct = (grandTotal / FIRESTORE_FREE_BYTES) * 100;
+  return {
+    wsItems,
+    settingsBytes,
+    hasSettings,
+    publishedBytes,
+    publishedCount,
+    hasPublished,
+    grandTotal,
+    pct,
+    hasUnmeasured,
+    updatedAt: cache.updatedAt || 0
+  };
+}
+
 function updateLocalWorkspaceMeta(wsId, patch) {
   const idx = CLOUD_STATE.workspaces.findIndex(w => w.id === wsId);
   if (idx >= 0) {
@@ -7070,45 +7167,199 @@ function updateCloudUsageBadge() {
   if (!badge) return;
   if (!isCloudActive()) {
     badge.style.display = "none";
+    const modal = document.getElementById("fbUsageModal");
+    if (modal) modal.style.display = "none";
     return;
   }
-  let totalBytes = 0;
-  CLOUD_STATE.workspaces.forEach(w => {
-    totalBytes += estimateWorkspaceUsage(w).total;
-  });
-  // Add active workspace history estimate
-  if (Array.isArray(CLOUD_STATE.history) && CLOUD_STATE.history.length) {
-    try { totalBytes += new Blob([JSON.stringify(CLOUD_STATE.history)]).size; } catch (_) {}
-  }
-  const mb = (totalBytes / (1024 * 1024)).toFixed(1);
-  const pct = (totalBytes / FIRESTORE_FREE_BYTES * 100);
-  const pctStr = pct < 0.1 && totalBytes > 0 ? "<0.1" : pct.toFixed(1);
+  const summary = computeCloudUsageSummary();
+  const mb = (summary.grandTotal / (1024 * 1024)).toFixed(1);
+  const pctStr = summary.pct < 0.1 && summary.grandTotal > 0 ? "<0.1" : summary.pct.toFixed(1);
   badge.style.display = "inline-flex";
   badge.textContent = `💾 ${mb}MB / 1GB (${pctStr}%)`;
+  const modal = document.getElementById("fbUsageModal");
+  if (modal && modal.style.display === "flex") renderCloudUsageModalContent();
+}
+
+let isScanningAllCloudUsage = false;
+
+async function scanAllCloudUsage() {
+  if (!isCloudActive() || !CLOUD_STATE.db || isScanningAllCloudUsage) return;
+  isScanningAllCloudUsage = true;
+  const btn = document.getElementById("btnRescanCloudUsage");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳ 全データ計測中...";
+  }
+  try {
+    const db = CLOUD_STATE.db;
+    const cache = loadCloudUsageCache();
+    const nextWsMap = {};
+
+    // 1. Scan drawings & history across all workspaces in parallel
+    await Promise.all(CLOUD_STATE.workspaces.map(async w => {
+      const wsRef = db.collection("workspaces").doc(w.id);
+      const [drawSnap, histSnap] = await Promise.all([
+        wsRef.collection("drawings").get().catch(() => null),
+        wsRef.collection("history").get().catch(() => null)
+      ]);
+      let drawBytes = 0, drawCnt = 0;
+      if (drawSnap) {
+        drawCnt = drawSnap.size;
+        drawSnap.forEach(d => { drawBytes += calcJsonBytes(d.data() || {}); });
+      }
+      let histBytes = 0, histCnt = 0;
+      if (histSnap) {
+        histCnt = histSnap.size;
+        histSnap.forEach(d => { histBytes += calcJsonBytes(d.data() || {}); });
+      }
+      nextWsMap[w.id] = {
+        drawings: drawBytes,
+        drawingsCount: drawCnt,
+        history: histBytes,
+        historyCount: histCnt
+      };
+    }));
+
+    // 2. Scan shared settings (templates, formations, stamps)
+    let settingsBytes = 0;
+    try {
+      const setSnap = await db.collection("settings").get();
+      setSnap.forEach(d => { settingsBytes += calcJsonBytes(d.data() || {}); });
+    } catch (_) {}
+
+    // 3. Scan published mobile viewer reports + their encrypted chunks
+    let publishedBytes = 0;
+    let publishedCount = 0;
+    try {
+      const pubSnap = await db.collection("published").get();
+      const chunkPromises = [];
+      pubSnap.forEach(d => {
+        publishedBytes += calcJsonBytes(d.data() || {});
+        if (d.id !== "latest") {
+          publishedCount++;
+          chunkPromises.push(
+            d.ref.collection("chunks").get().then(cs => {
+              let b = 0;
+              cs.forEach(cd => { b += calcJsonBytes(cd.data() || {}); });
+              return b;
+            }).catch(() => 0)
+          );
+        }
+      });
+      const chunkSizes = await Promise.all(chunkPromises);
+      chunkSizes.forEach(b => { publishedBytes += b; });
+    } catch (_) {}
+
+    cache.workspaces = nextWsMap;
+    cache.settingsBytes = settingsBytes;
+    cache.publishedBytes = publishedBytes;
+    cache.publishedCount = publishedCount;
+    cache.updatedAt = Date.now();
+    saveCloudUsageCache(cache);
+    updateCloudUsageBadge();
+    renderCloudUsageModalContent();
+  } catch (err) {
+    console.warn("scanAllCloudUsage error:", err);
+    alert("計測中にエラーが発生しました: " + (err && err.message ? err.message : err));
+  } finally {
+    isScanningAllCloudUsage = false;
+    const b = document.getElementById("btnRescanCloudUsage");
+    if (b) {
+      b.disabled = false;
+      b.textContent = "🔄 全体を再計測";
+    }
+  }
+}
+
+function renderCloudUsageModalContent() {
+  const body = document.getElementById("fbUsageModalBody");
+  if (!body) return;
+  const s = computeCloudUsageSummary();
+  const pctClamped = s.grandTotal > 0 ? Math.min(100, Math.max(0.4, s.pct)) : 0;
+  const barColor = s.pct >= 80 ? "#dc2626" : (s.pct >= 50 ? "#d97706" : "#2563eb");
+  const updatedStr = s.updatedAt
+    ? `最終全体計測: ${new Date(s.updatedAt).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`
+    : "全体計測: 未実施（他校のDraw図面・共通データ等を含めるには下の「全体を再計測」を押してください）";
+
+  const wsRows = s.wsItems.map(w => {
+    const drawStr = w.hasDrawings
+      ? `${formatCloudBytes(w.drawings)} (${w.drawingsCount}枚)`
+      : `<span style="color:#94a3b8;">未計測</span>`;
+    const histStr = w.hasHistory
+      ? `${formatCloudBytes(w.history)} (${w.historyCount}件)`
+      : `<span style="color:#94a3b8;">未計測</span>`;
+    return `
+      <div style="padding:10px 12px;border:1px solid ${w.isCurrent ? "#93c5fd" : "#e2e8f0"};background:${w.isCurrent ? "#eff6ff" : "#ffffff"};border-radius:10px;margin-bottom:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
+          <div style="font-weight:700;color:#0f172a;font-size:13px;">${w.isCurrent ? "▶ " : ""}${escapeHtml(w.name)}</div>
+          <div style="font-weight:800;color:#1e293b;font-size:13px;">${formatCloudBytes(w.total)}</div>
+        </div>
+        <div style="font-size:11.5px;color:#475569;line-height:1.6;">
+          Excel ${formatCloudBytes(w.excel)} ／ FBD ${formatCloudBytes(w.fbd)} ／ PDF ${formatCloudBytes(w.pdf)}<br>
+          Draw図面 ${drawStr} ／ 履歴 ${histStr}
+        </div>
+      </div>`;
+  }).join("");
+
+  const settingsStr = s.hasSettings ? formatCloudBytes(s.settingsBytes) : `<span style="color:#94a3b8;">未計測</span>`;
+  const pubStr = s.hasPublished
+    ? `${formatCloudBytes(s.publishedBytes)} (${s.publishedCount}件配信中)`
+    : `<span style="color:#94a3b8;">未計測</span>`;
+
+  body.innerHTML = `
+    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-bottom:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px;">
+        <div style="font-size:12px;color:#475569;font-weight:600;">Firestore 合計使用量（無料枠 1,024 MB）</div>
+        <div style="font-size:15px;font-weight:800;color:#0f172a;">${formatCloudBytes(s.grandTotal)} <span style="font-size:12px;color:#64748b;font-weight:600;">(${s.pct.toFixed(2)}%)</span></div>
+      </div>
+      <div style="height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
+        <div style="height:100%;width:${pctClamped.toFixed(2)}%;background:${barColor};border-radius:999px;transition:width .25s;"></div>
+      </div>
+      <div style="margin-top:6px;font-size:11px;color:#64748b;">${updatedStr}</div>
+    </div>
+    <div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:6px;">対戦校ごとの内訳</div>
+    <div style="max-height:260px;overflow-y:auto;padding-right:2px;margin-bottom:12px;">
+      ${wsRows || '<div style="font-size:12px;color:#94a3b8;">対戦校データがありません</div>'}
+    </div>
+    <div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:6px;">共通データ・スマホ配信</div>
+    <div style="padding:10px 12px;border:1px solid #e2e8f0;background:#ffffff;border-radius:10px;font-size:12px;color:#334155;line-height:1.8;">
+      <div style="display:flex;justify-content:space-between;"><span>🎨 共通テンプレ・隊形・記号</span><b>${settingsStr}</b></div>
+      <div style="display:flex;justify-content:space-between;"><span>📱 スマホ配信レポート</span><b>${pubStr}</b></div>
+    </div>
+  `;
 }
 
 function showCloudUsageDetail() {
   if (!isCloudActive()) return;
-  let grandTotal = 0;
-  const lines = CLOUD_STATE.workspaces.map(w => {
-    const u = estimateWorkspaceUsage(w);
-    grandTotal += u.total;
-    const mark = w.id === CLOUD_STATE.wsId ? "▶ " : "・";
-    return `${mark}${w.name}: ${formatCloudBytes(u.total)}（Excel ${formatCloudBytes(u.excel)} / FBD ${formatCloudBytes(u.fbd)} / PDF ${formatCloudBytes(u.pdf)}）`;
-  });
-  let histBytes = 0;
-  if (Array.isArray(CLOUD_STATE.history) && CLOUD_STATE.history.length) {
-    try { histBytes = new Blob([JSON.stringify(CLOUD_STATE.history)]).size; } catch (_) {}
-    grandTotal += histBytes;
+  let modal = document.getElementById("fbUsageModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "fbUsageModal";
+    modal.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,0.52);display:flex;align-items:center;justify-content:center;padding:16px;";
+    modal.innerHTML = `
+      <div style="background:#ffffff;border-radius:16px;width:100%;max-width:500px;box-shadow:0 20px 50px rgba(15,23,42,0.28);overflow:hidden;font-family:inherit;">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid #e2e8f0;background:#f8fafc;">
+          <div style="font-weight:800;font-size:15px;color:#0f172a;">☁️ Firebase Firestore 容量詳細</div>
+          <button type="button" id="btnCloseCloudUsageX" style="border:none;background:transparent;font-size:18px;color:#64748b;cursor:pointer;padding:2px 6px;line-height:1;">✕</button>
+        </div>
+        <div id="fbUsageModalBody" style="padding:16px 18px;"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 18px;border-top:1px solid #e2e8f0;background:#f8fafc;">
+          <button type="button" id="btnRescanCloudUsage" style="padding:8px 14px;border-radius:8px;border:1px solid #2563eb;background:#2563eb;color:#ffffff;font-weight:700;font-size:12.5px;cursor:pointer;">🔄 全体を再計測</button>
+          <button type="button" id="btnCloseCloudUsage" style="padding:8px 16px;border-radius:8px;border:1px solid #cbd5e1;background:#ffffff;color:#334155;font-weight:700;font-size:12.5px;cursor:pointer;">閉じる</button>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+    const closeModal = () => { modal.style.display = "none"; };
+    modal.addEventListener("click", e => { if (e.target === modal) closeModal(); });
+    modal.querySelector("#btnCloseCloudUsageX").addEventListener("click", closeModal);
+    modal.querySelector("#btnCloseCloudUsage").addEventListener("click", closeModal);
+    modal.querySelector("#btnRescanCloudUsage").addEventListener("click", scanAllCloudUsage);
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape" && modal.style.display === "flex") closeModal();
+    });
   }
-  const pct = (grandTotal / FIRESTORE_FREE_BYTES * 100).toFixed(2);
-  alert(
-    `☁️ Firebase Firestore 容量目安（無料枠 1,024 MB）\n` +
-    `合計: ${formatCloudBytes(grandTotal)} / 1,024 MB（${pct}%）\n\n` +
-    `【対戦校ごとの内訳】\n` +
-    lines.join("\n") +
-    (histBytes ? `\n・現在の保存済み履歴: ${formatCloudBytes(histBytes)}` : "")
-  );
+  renderCloudUsageModalContent();
+  modal.style.display = "flex";
 }
 
 function withCloudTimeout(promise, ms, label) {
@@ -7255,6 +7506,8 @@ async function switchWorkspace(wsId, prefetchedMeta) {
       const list = snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
       if (typeof setDrawingStoreList === "function") setDrawingStoreList(list);
       idbSet("ws_drawings_" + wsId, list);
+      updateCachedWsUsage(wsId, { drawings: list.length ? calcJsonBytes(list) : 0, drawingsCount: list.length });
+      updateCloudUsageBadge();
     };
     CLOUD_STATE.unsubDrawings = wsRef.collection("drawings").onSnapshot(applyDrawingsSnap, err => {
       console.warn("Drawings snapshot error:", err);
@@ -7265,6 +7518,7 @@ async function switchWorkspace(wsId, prefetchedMeta) {
       if (seq !== wsSwitchSeq) return;
       const list = sortPracticeHistoryList(snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) })));
       CLOUD_STATE.history = list.slice(0, PB_HIST_MAX);
+      updateCachedWsUsage(wsId, { history: list.length ? calcJsonBytes(list) : 0, historyCount: list.length });
       updateCloudUsageBadge();
       if (typeof renderPracticeHistory === "function") renderPracticeHistory();
       if (RAW_DATA.length && typeof renderPracticePool === "function") renderPracticePool();
