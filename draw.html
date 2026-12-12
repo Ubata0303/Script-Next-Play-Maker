@@ -8155,9 +8155,17 @@
   ======================================================================== */
   function parseFbdColor(code, usePaletteIndex = false) {
     const c = Number(code);
-    // PlayMaker Pro FBD palette: 1=Black, 2/3=Red, 4=Green, 5=Blue, 6=Orange
-    if (c === 2 || c === 3) return '#dc2626';
-    if (c === 4) return '#16a34a';
+    if (usePaletteIndex) {
+      // Players (OC/DC) & Text (CS): 0/1=Black, 3=Red, 4=Green, 5=Blue, 6=Orange
+      if (c === 2 || c === 3) return '#dc2626';
+      if (c === 4) return '#16a34a';
+      if (c === 5) return '#2563eb';
+      if (c === 6) return '#ea580c';
+      return '#111827';
+    }
+    // Lines (L) & Boxes: 0/1=Black, 2=Red, 3=Green, 4=Green, 5=Blue, 6=Orange
+    if (c === 2) return '#dc2626';
+    if (c === 3 || c === 4) return '#16a34a';
     if (c === 5) return '#2563eb';
     if (c === 6) return '#ea580c';
     return '#111827';
