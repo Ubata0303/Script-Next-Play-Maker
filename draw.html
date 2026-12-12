@@ -4640,9 +4640,22 @@
         }));
         const tipPt = pts[pts.length - 1];
         const prevPt = pts[pts.length - 2];
-        let tangentFrom = (tipPt.qArc || tipPt.cp)
-          ? getCurveTipTangentFrom(prevPt, tipPt, Math.max(12, w * 4.5))
-          : ((el.curved && pts.length >= 3) ? pts[pts.length - 2] : prevPt);
+        const isArrowEnd = (el.end || 'arrow') === 'arrow';
+        let tangentFrom;
+        if (isArrowEnd && (tipPt.qArc || tipPt.cp)) {
+          tangentFrom = getCurveTipTangentFrom(prevPt, tipPt, Math.max(12, w * 4.5));
+        } else if (tipPt.qArc) {
+          tangentFrom = tipPt.qArc === 'hv'
+            ? { x: tipPt.x, y: prevPt.y }
+            : { x: prevPt.x, y: tipPt.y };
+        } else if (tipPt.cp) {
+          tangentFrom = tipPt.cp;
+        } else {
+          tangentFrom = (el.curved && pts.length >= 3) ? pts[pts.length - 2] : prevPt;
+        }
+        if (Math.hypot(tipPt.x - tangentFrom.x, tipPt.y - tangentFrom.y) < 1) {
+          tangentFrom = prevPt;
+        }
 
         if (el.end === 'arrow' && tipPt.qArc) {
           const trim = Math.max(10, w * 3.4);
