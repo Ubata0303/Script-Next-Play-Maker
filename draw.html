@@ -6701,7 +6701,7 @@
   document.getElementById('itbSizeDown')?.addEventListener('click', () => {
     if (!inlineTarget || (inlineTarget.type !== 'text' && inlineTarget.type !== 'noteBox')) return;
     pushUndo();
-    inlineTarget.size = clamp(Math.round((inlineTarget.size || (inlineTarget.type === 'noteBox' ? 16 : 19)) - 2), 10, 48);
+    inlineTarget.size = clamp(Math.round((inlineTarget.size || (inlineTarget.type === 'noteBox' ? 16 : 19)) - 2), 10, 72);
     positionInlineWysiwyg();
     syncInlineToolbarState();
     saveToStorage();
@@ -6709,7 +6709,7 @@
   document.getElementById('itbSizeUp')?.addEventListener('click', () => {
     if (!inlineTarget || (inlineTarget.type !== 'text' && inlineTarget.type !== 'noteBox')) return;
     pushUndo();
-    inlineTarget.size = clamp(Math.round((inlineTarget.size || (inlineTarget.type === 'noteBox' ? 16 : 19)) + 2), 10, 48);
+    inlineTarget.size = clamp(Math.round((inlineTarget.size || (inlineTarget.type === 'noteBox' ? 16 : 19)) + 2), 10, 72);
     positionInlineWysiwyg();
     syncInlineToolbarState();
     saveToStorage();
@@ -8550,7 +8550,7 @@
             align: 'start',
             text: txt,
             color: parseFbdColor(t.colorCode, true),
-            size: clamp(exactSize, 10, 48),
+            size: clamp(exactSize, 10, 72),
             bold: true
           });
           if (t.fy < bBottom + 600 && txt.length > 3) memoParts.push(txt.replace(/\n+/g, ' '));
