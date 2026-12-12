@@ -12192,24 +12192,34 @@
         .map(r => String(r.game || r.opp_team || '').trim())
         .filter(Boolean)
     ));
+    const extractDate6 = str => {
+      const m = String(str || '').match(/(?:^|[^\d])(?:20)?(\d{6})(?=[^\d]|$)/);
+      return (m && m[1] !== '000000') ? m[1] : '';
+    };
+    const matchTitleGame = title => {
+      const s = String(title || '').trim();
+      const m = s.match(/(?:^|[^\d])(?:20)?(\d{6})\s*vs\.?\s*([^/#\n]+?)(?:\s*#|\s*\/|$)/i);
+      if (!m || m[1] === '000000') return null;
+      return { dStr: m[1], rawOpp: m[2].trim() };
+    };
     const resolveTargetGameName = (fileName, cards) => {
       const base = fileName.replace(/\.(fbd|txt|zip)$/i, '').trim();
-      const dateM = base.match(/(\d{6})/);
+      const fileDate = extractDate6(base);
       const fileOpp = extractOpponentCanonical(base);
       let titleDate = '';
       let titleOpp = '';
       let rawTitleGame = '';
       for (const c of cards) {
-        const m = String(c.titleLine || '').match(/(\d{6})\s+vs\s+([^/#]+?)\s*#\s*\d+/i);
-        if (m) {
-          titleDate = m[1];
-          titleOpp = resolveTeamAlias(m[2]);
-          rawTitleGame = `${m[1]} vs ${titleOpp || m[2].trim()}`;
+        const hit = matchTitleGame(c.titleLine);
+        if (hit) {
+          titleDate = hit.dStr;
+          titleOpp = resolveTeamAlias(hit.rawOpp);
+          rawTitleGame = `${hit.dStr} vs ${titleOpp || hit.rawOpp}`;
           break;
         }
       }
-      const dStr = (dateM && dateM[1]) || titleDate;
-      const oppId = fileOpp || titleOpp;
+      const dStr = titleDate || fileDate;
+      const oppId = titleOpp || fileOpp;
 
       // 1. Match both Date + Canonical Opponent ID against Excel games
       if (dStr && oppId) {
@@ -12230,27 +12240,61 @@
       return base || 'FBD試合';
     };
 
+    const resolveCardGameName = (card, fileFallbackGame) => {
+      const title = String((card && card.titleLine) || '').trim();
+      if (title) {
+        const hit = matchTitleGame(title);
+        if (hit) {
+          const { dStr, rawOpp } = hit;
+          const oppId = resolveTeamAlias(rawOpp);
+          if (oppId) {
+            const both = excelGameNames.find(gn => gn.includes(dStr) && extractOpponentCanonical(gn) === oppId);
+            if (both) return both;
+          }
+          if (rawOpp) {
+            const lowOpp = rawOpp.toLowerCase();
+            const byRaw = excelGameNames.find(gn => gn.includes(dStr) && gn.toLowerCase().includes(lowOpp));
+            if (byRaw) return byRaw;
+          }
+          const byDate = excelGameNames.filter(gn => gn.includes(dStr));
+          if (byDate.length === 1) return byDate[0];
+          const canonical = `${dStr} vs ${oppId || rawOpp}`;
+          const exact = excelGameNames.find(gn => gn.toLowerCase() === canonical.toLowerCase());
+          return exact || canonical;
+        }
+        const dOnly = extractDate6(title);
+        if (dOnly) {
+          const byDate = excelGameNames.filter(gn => gn.includes(dOnly));
+          if (byDate.length === 1) return byDate[0];
+        }
+      }
+      return fileFallbackGame;
+    };
+
+    const savedGameSet = new Set();
     for (let fIdx = 0; fIdx < files.length; fIdx++) {
       const file = files[fIdx];
       const fallbackGame = file.name.replace(/\.(fbd|txt|zip)$/i, '').trim() || `FBD試合 ${fIdx + 1}`;
       if (statusEl) statusEl.textContent = `FBD取込中 (${fIdx + 1}/${files.length}): ${fallbackGame}...`;
       try {
         const cards = await parseFbdFileToCards(file);
-        const resolvedGame = resolveTargetGameName(file.name, cards);
+        const fileResolvedGame = resolveTargetGameName(file.name, cards);
         const pageCounter = new Map();
         for (let i = 0; i < cards.length; i += 350) {
           const batch = fbDb.batch();
           cards.slice(i, i + 350).forEach((card, j) => {
             const clean = stripCardForCloud(card);
+            const cardGame = resolveCardGameName(clean, fileResolvedGame);
+            savedGameSet.add(cardGame);
             const m = String(clean.titleLine || '').match(/#\s*(\d+)/);
             const pNum = m ? `#${m[1]}` : (clean.playNum || `#${i + j + 1}`);
-            const src = `${resolvedGame} ${pNum}`;
+            const src = `${cardGame} ${pNum}`;
             const nk = normalizeDrawingKey(src);
             const pageIdx = (pageCounter.get(nk) || 0) + 1;
             pageCounter.set(nk, pageIdx);
             const docId = makeDrawingDocId(src, pageIdx);
             clean.id = docId;
-            clean.game = resolvedGame;
+            clean.game = cardGame;
             clean.playNum = pNum;
             clean.pageIdx = pageIdx;
             clean.src = src;
@@ -12264,7 +12308,7 @@
           });
           await batch.commit();
         }
-        okGames++;
+        okGames = savedGameSet.size;
         totalPlays += cards.length;
       } catch (err) {
         errors.push(`${file.name}: ${err.message}`);
