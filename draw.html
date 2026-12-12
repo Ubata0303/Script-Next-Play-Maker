@@ -8155,18 +8155,11 @@
   ======================================================================== */
   function parseFbdColor(code, usePaletteIndex = false) {
     const c = Number(code);
-    if (usePaletteIndex) {
-      // PlayMaker Pro palette index used by Players (OC/DC) and Text (CS): 1=Black, 3=Red, 4=Green, 5=Blue, 6=Orange
-      if (c === 3 || c === 2) return '#dc2626';
-      if (c === 4) return '#16a34a';
-      if (c === 5) return '#2563eb';
-      if (c === 6) return '#ea580c';
-      return '#111827';
-    }
-    if (c === 2) return '#dc2626';
-    if (c === 3) return '#2563eb';
+    // PlayMaker Pro FBD palette: 1=Black, 2/3=Red, 4=Green, 5=Blue, 6=Orange
+    if (c === 2 || c === 3) return '#dc2626';
     if (c === 4) return '#16a34a';
-    if (c === 5) return '#ea580c';
+    if (c === 5) return '#2563eb';
+    if (c === 6) return '#ea580c';
     return '#111827';
   }
 
@@ -12487,10 +12480,14 @@
       btn.disabled = true;
       btn.textContent = 'ログイン中...';
       try {
-        const cred = await fbAuth.signInWithEmailAndPassword(email, pw);
+        const loginPromise = fbAuth.signInWithEmailAndPassword(email, pw);
+        const timeoutPromise = new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('通信がタイムアウトしました。ページを再読み込み（⌘R）してもう一度お試しください')), 15000)
+        );
+        const cred = await Promise.race([loginPromise, timeoutPromise]);
         const isSharedAcc = String(email || '').toLowerCase() === 'panthersaz1953@gmail.com';
-        if (disp && !isSharedAcc && cred && cred.user && typeof cred.user.updateProfile === 'function') {
-          try { await cred.user.updateProfile({ displayName: disp }); } catch {}
+        if (disp && !isSharedAcc && cred && cred.user && typeof cred.user.updateProfile === 'function' && cred.user.displayName !== disp) {
+          cred.user.updateProfile({ displayName: disp }).catch(() => {});
         }
         document.getElementById('inpCloudPassword').value = '';
         showToast('ログインしました！対戦校・試合を選択してください');
