@@ -756,11 +756,12 @@
     if (sum) sum.textContent = `✅ Member List / Cadence 読込済${ex.teamName ? `（${ex.teamName}）` : ""}`;
     let tsLabel = "";
     const tsVal = ex.updatedAt || null;
+    const byVal = String(ex.updatedBy || "").trim();
     if (tsVal && Number.isFinite(Number(tsVal))) {
       const d = new Date(Number(tsVal));
       if (!isNaN(d.getTime())) {
         const pad = n => String(n).padStart(2, "0");
-        tsLabel = ` ／ 🕒 最終更新: ${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        tsLabel = ` ／ 🕒 最終更新: ${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}${byVal ? `（${byVal}）` : ""}`;
       }
     }
     if (det) det.textContent = `OFFメンバー: ${offCnt}名 ／ 4th Down: ${fourthCnt}名 ／ Cadence: ${cadCnt}ページ${tsLabel}`;
@@ -770,7 +771,13 @@
   async function saveExtraToCloud(extraObj) {
     const curWs = (typeof CLOUD_STATE !== "undefined" && CLOUD_STATE.wsId) ? CLOUD_STATE.wsId : "default";
     const now = Date.now();
-    if (extraObj) extraObj.updatedAt = now;
+    const by = (typeof getCloudUserDisplayName === "function" && typeof CLOUD_STATE !== "undefined" && CLOUD_STATE.user)
+      ? getCloudUserDisplayName(CLOUD_STATE.user)
+      : "";
+    if (extraObj) {
+      extraObj.updatedAt = now;
+      if (by) extraObj.updatedBy = by;
+    }
     try {
       const k = getLocalExtraStorageKey(curWs);
       if (extraObj) localStorage.setItem(k, JSON.stringify(extraObj));
@@ -789,7 +796,7 @@
         const jsonStr = JSON.stringify(extraObj);
         const chunkCount = await writeChunkedString(wsRef, "extra", jsonStr);
         await wsRef.set({
-          extraMeta: { chunkCount, storedBytes: new Blob([jsonStr]).size, updatedAt: now },
+          extraMeta: { chunkCount, storedBytes: new Blob([jsonStr]).size, updatedAt: now, updatedBy: by },
           updatedAt: now
         }, { merge: true });
       }
@@ -837,6 +844,9 @@
         MASTER_STATE.extra = JSON.parse(jsonStr);
         if (MASTER_STATE.extra && !MASTER_STATE.extra.updatedAt && meta.extraMeta.updatedAt) {
           MASTER_STATE.extra.updatedAt = meta.extraMeta.updatedAt;
+        }
+        if (MASTER_STATE.extra && !MASTER_STATE.extra.updatedBy && meta.extraMeta.updatedBy) {
+          MASTER_STATE.extra.updatedBy = meta.extraMeta.updatedBy;
         }
       } else {
         MASTER_STATE.extra = null;
