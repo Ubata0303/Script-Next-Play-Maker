@@ -2857,6 +2857,11 @@
         <span id="pdfModalPos" class="pdf-modal-pos" style="display:none;"></span>
         <span id="pdfModalBadge" class="pdf-modal-badge"></span>
       </div>
+      <div id="pdfModalAddWrap" style="display:none;align-items:center;gap:8px;margin-left:auto;margin-right:10px;">
+        <span id="pdfModalAddInfo" style="font-size:12px;font-weight:700;color:#475569;white-space:nowrap;"></span>
+        <button type="button" id="pdfModalUndoAddBtn" onclick="pdfModalRemoveCurrentPlay()" title="このプレーをスクリプトから1件取り消す" style="display:none;padding:5px 10px;border-radius:7px;border:1px solid #FCA5A5;background:#FEF2F2;color:#B91C1C;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">−1 取消</button>
+        <button type="button" id="pdfModalAddBtn" onclick="pdfModalAddCurrentPlay()" style="padding:6px 14px;border-radius:8px;border:1px solid #059669;background:#10B981;color:#FFFFFF;font-size:12.5px;font-weight:800;cursor:pointer;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,0.08);">＋ スクリプトに追加</button>
+      </div>
       <button type="button" id="pdfModalClose" class="pdf-modal-close" aria-label="閉じる" title="閉じる (Esc)">✕</button>
     </div>
     <button type="button" id="pdfModalPrev" class="pdf-modal-nav prev" aria-label="前のプレー" title="前のプレー (←)" onclick="event.stopPropagation(); pdfModalStep(-1);">‹</button>
@@ -6499,7 +6504,88 @@ window.downloadScriptPdf = async function(mode = "practice", btn = null) {
 };
 
 let pdfModalRenderSeq = 0;
-let pdfModalNavState = { items: [], idx: -1, histId: null };
+let pdfModalNavState = { items: [], idx: -1, histId: null, currentSrc: "", fromPracticePool: false };
+let pdfModalAddFeedbackTimer = null;
+
+function getPracticePlaySrcKey(p) {
+  if (!p) return "";
+  return p.src || `${p.game} #${p.play}`;
+}
+
+function findPracticePoolIdxBySrc(srcText) {
+  if (!srcText || !Array.isArray(PB_CURRENT_POOL) || !PB_CURRENT_POOL.length) return -1;
+  const exact = PB_CURRENT_POOL.findIndex(p => getPracticePlaySrcKey(p) === srcText);
+  if (exact >= 0) return exact;
+  if (typeof normalizeDrawingKey === "function") {
+    const nk = normalizeDrawingKey(srcText);
+    return PB_CURRENT_POOL.findIndex(p => normalizeDrawingKey(getPracticePlaySrcKey(p)) === nk);
+  }
+  return -1;
+}
+
+function updatePdfModalAddUI(srcText, histId) {
+  const wrap = document.getElementById("pdfModalAddWrap");
+  const infoEl = document.getElementById("pdfModalAddInfo");
+  const addBtn = document.getElementById("pdfModalAddBtn");
+  const undoBtn = document.getElementById("pdfModalUndoAddBtn");
+  if (!wrap || !infoEl || !addBtn || !undoBtn) return;
+
+  const poolIdx = (!histId && pdfModalNavState.fromPracticePool) ? findPracticePoolIdxBySrc(srcText) : -1;
+  if (poolIdx < 0) {
+    wrap.style.display = "none";
+    return;
+  }
+
+  const targetSrc = getPracticePlaySrcKey(PB_CURRENT_POOL[poolIdx]);
+  let addedCnt = 0;
+  PB_SELECTED.forEach(p => {
+    if (getPracticePlaySrcKey(p) === targetSrc) addedCnt++;
+  });
+
+  wrap.style.display = "inline-flex";
+  infoEl.innerHTML = addedCnt > 0
+    ? `<span style="background:#DCFCE7;color:#15803D;padding:2px 8px;border-radius:999px;margin-right:6px;">追加済 ×${addedCnt}</span>計 ${PB_SELECTED.length}プレー`
+    : `作成中: ${PB_SELECTED.length}プレー`;
+  undoBtn.style.display = addedCnt > 0 ? "inline-flex" : "none";
+  if (!pdfModalAddFeedbackTimer) {
+    addBtn.textContent = "＋ スクリプトに追加";
+    addBtn.style.background = "#10B981";
+    addBtn.style.borderColor = "#059669";
+  }
+}
+
+window.pdfModalAddCurrentPlay = function() {
+  if (pdfModalNavState.histId || !pdfModalNavState.fromPracticePool) return;
+  const poolIdx = findPracticePoolIdxBySrc(pdfModalNavState.currentSrc);
+  if (poolIdx < 0) return;
+  pbAddPlay(poolIdx);
+  const addBtn = document.getElementById("pdfModalAddBtn");
+  if (addBtn) {
+    clearTimeout(pdfModalAddFeedbackTimer);
+    addBtn.textContent = "✓ 追加しました";
+    addBtn.style.background = "#059669";
+    addBtn.style.borderColor = "#047857";
+    pdfModalAddFeedbackTimer = setTimeout(() => {
+      pdfModalAddFeedbackTimer = null;
+      updatePdfModalAddUI(pdfModalNavState.currentSrc, pdfModalNavState.histId);
+    }, 750);
+  }
+  updatePdfModalAddUI(pdfModalNavState.currentSrc, pdfModalNavState.histId);
+};
+
+window.pdfModalRemoveCurrentPlay = function() {
+  if (pdfModalNavState.histId || !pdfModalNavState.fromPracticePool) return;
+  const poolIdx = findPracticePoolIdxBySrc(pdfModalNavState.currentSrc);
+  if (poolIdx < 0) return;
+  const targetSrc = getPracticePlaySrcKey(PB_CURRENT_POOL[poolIdx]);
+  for (let i = PB_SELECTED.length - 1; i >= 0; i--) {
+    if (getPracticePlaySrcKey(PB_SELECTED[i]) === targetSrc) {
+      pbRemovePlay(i);
+      break;
+    }
+  }
+  updatePdfModalAddUI(pdfModalNavState.currentSrc, pdfModalNavState.histId);
+};
 
 function buildPdfModalNavList(srcText, histId, triggerEl) {
   const items = [];
@@ -6605,6 +6691,7 @@ window.openPdfModal = async function(srcText, histId = null, opts = null) {
     const ev = typeof window !== "undefined" ? window.event : null;
     const triggerEl = (ev && (ev.currentTarget || ev.target)) || null;
     const items = buildPdfModalNavList(srcText, histId, triggerEl);
+    const fromPracticePool = !histId && !!(triggerEl && triggerEl.closest && triggerEl.closest("#pbPoolBody"));
     let foundIdx = -1;
     if (opts && typeof opts.rowIdx === "number") {
       foundIdx = items.findIndex(it => it.rowIdx === opts.rowIdx);
@@ -6615,9 +6702,15 @@ window.openPdfModal = async function(srcText, histId = null, opts = null) {
     if (foundIdx < 0) {
       foundIdx = items.findIndex(it => it.src === srcText);
     }
-    pdfModalNavState = { items, idx: foundIdx, histId };
+    pdfModalNavState = { items, idx: foundIdx, histId, currentSrc: srcText, fromPracticePool };
+  } else {
+    pdfModalNavState.currentSrc = srcText;
+    pdfModalNavState.histId = histId || null;
   }
+  clearTimeout(pdfModalAddFeedbackTimer);
+  pdfModalAddFeedbackTimer = null;
   updatePdfModalNavUI();
+  updatePdfModalAddUI(srcText, histId);
 
   const histEntry = histId ? loadPracticeHistory().find(e => e.id === histId) : null;
   const liveCards = histEntry && typeof matchDrawingCardsForHistory === "function"
