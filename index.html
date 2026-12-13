@@ -2346,7 +2346,8 @@
       <div class="import-status-panel" id="importStatusPanel">
         <div class="file-meta-head">
           <div class="file-name" id="fileName">📄 sample.xlsx</div>
-          <div style="display:flex;align-items:center;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+            <span id="excelUpdatedAt" style="display:none;font-size:11.5px;color:#64748B;font-weight:600;white-space:nowrap;"></span>
             <div class="snap-count-badge" id="snapCount">全 0 スナップ</div>
             <button type="button" class="sc-btn-ghost" id="btnClearExcel" style="padding:4px 10px;font-size:12px;color:#DC2626;">クリア</button>
           </div>
@@ -3173,11 +3174,38 @@ window.removeExcelGame = function(gameName) {
   processIncomingPlays(`統合Excel (${oppCnt}試合)`, remaining);
 };
 
-function processIncomingPlays(fileName, plays, skipPersist) {
+function formatImportTimestamp(ts) {
+  if (!ts || !Number.isFinite(Number(ts))) return "";
+  const d = new Date(Number(ts));
+  if (isNaN(d.getTime())) return "";
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${y}/${m}/${day} ${hh}:${mm}`;
+}
+
+function updateExcelUpdatedAtUI(ts) {
+  const el = document.getElementById("excelUpdatedAt");
+  if (!el) return;
+  const str = formatImportTimestamp(ts);
+  if (str) {
+    el.textContent = `🕒 最終更新: ${str}`;
+    el.style.display = "inline-block";
+  } else {
+    el.textContent = "";
+    el.style.display = "none";
+  }
+}
+
+function processIncomingPlays(fileName, plays, skipPersist, updatedAt = null) {
   PARSED_TEMP_PLAYS = plays;
 
   document.getElementById("fileName").textContent = "📄 " + fileName;
   document.getElementById("snapCount").textContent = `全 ${plays.length} スナップ`;
+  const effectiveTs = updatedAt || (!skipPersist ? Date.now() : null);
+  updateExcelUpdatedAtUI(effectiveTs);
 
   const oppSet = new Set();
   plays.forEach(p => {
@@ -3197,10 +3225,11 @@ function processIncomingPlays(fileName, plays, skipPersist) {
 
   if (!skipPersist) {
     if (typeof isCloudActive === "function" && isCloudActive()) {
-      cloudSyncExcel(fileName, plays);
+      cloudSyncExcel(fileName, plays, effectiveTs);
     } else {
-      try { localStorage.setItem("scout_live_data", JSON.stringify({ fileName, plays })); } catch (e) {}
-      idbSet("excel", { fileName, plays });
+      const ts = effectiveTs || Date.now();
+      try { localStorage.setItem("scout_live_data", JSON.stringify({ fileName, plays, updatedAt: ts })); } catch (e) {}
+      idbSet("excel", { fileName, plays, updatedAt: ts });
     }
   }
 }
@@ -3392,7 +3421,7 @@ async function loadData() {
     }
   }
   if (restoredExcel && restoredExcel.plays && restoredExcel.plays.length) {
-    processIncomingPlays(restoredExcel.fileName || "保存済みExcelデータ", restoredExcel.plays, true);
+    processIncomingPlays(restoredExcel.fileName || "保存済みExcelデータ", restoredExcel.plays, true, restoredExcel.updatedAt || null);
   }
 
   // 2) Restore FBD files
@@ -7086,6 +7115,7 @@ function resetLocalWorkspaceViews() {
   }
   const stPanel = document.getElementById("importStatusPanel");
   if (stPanel) stPanel.style.display = "none";
+  if (typeof updateExcelUpdatedAtUI === "function") updateExcelUpdatedAtUI(null);
   const fi = document.getElementById("fileInput");
   if (fi) fi.value = "";
 
@@ -7529,7 +7559,8 @@ function saveActiveWorkspaceCache() {
     updatedAt: updatedAt,
     excel: ACTIVE_WS_CACHE_META.excelPlays ? {
       fileName: ACTIVE_WS_CACHE_META.excelFileName || "クラウドExcelデータ",
-      plays: ACTIVE_WS_CACHE_META.excelPlays
+      plays: ACTIVE_WS_CACHE_META.excelPlays,
+      updatedAt: ACTIVE_WS_CACHE_META.excelUpdatedAt || null
     } : null,
     fbds: FBD_STORE.files.map(f => ({ name: f.name, rawBytes: f.rawBytes })),
     pdfs: PDF_STORE.files.map(f => ({
@@ -7588,8 +7619,9 @@ async function switchWorkspace(wsId, prefetchedMeta) {
     }
     let restoredExcelFromCache = false;
     if (localCache && localCache.excel && Array.isArray(localCache.excel.plays) && localCache.excel.plays.length) {
-      ACTIVE_WS_CACHE_META = { wsId, updatedAt: localCache.updatedAt || 0, excelFileName: localCache.excel.fileName, excelPlays: localCache.excel.plays };
-      processIncomingPlays(localCache.excel.fileName || "クラウドExcelデータ", localCache.excel.plays, true);
+      const cachedExcelTs = localCache.excel.updatedAt || localCache.updatedAt || null;
+      ACTIVE_WS_CACHE_META = { wsId, updatedAt: localCache.updatedAt || 0, excelFileName: localCache.excel.fileName, excelPlays: localCache.excel.plays, excelUpdatedAt: cachedExcelTs };
+      processIncomingPlays(localCache.excel.fileName || "クラウドExcelデータ", localCache.excel.plays, true, cachedExcelTs);
       restoredExcelFromCache = true;
     }
 
@@ -7639,9 +7671,12 @@ async function switchWorkspace(wsId, prefetchedMeta) {
     if (cacheValid) {
       // Fast path: restore Excel (if not already restored), FBD, and PDF directly from local IndexedDB cache
       if (hasCachedExcel) {
+        const cloudExcelTs = (meta.excel && meta.excel.updatedAt) || meta.updatedAt || (localCache.excel && localCache.excel.updatedAt) || null;
         if (!restoredExcelFromCache) {
-          ACTIVE_WS_CACHE_META = { wsId, updatedAt: meta.updatedAt, excelFileName: localCache.excel.fileName, excelPlays: localCache.excel.plays };
-          processIncomingPlays(localCache.excel.fileName || "クラウドExcelデータ", localCache.excel.plays, true);
+          ACTIVE_WS_CACHE_META = { wsId, updatedAt: meta.updatedAt, excelFileName: localCache.excel.fileName, excelPlays: localCache.excel.plays, excelUpdatedAt: cloudExcelTs };
+          processIncomingPlays(localCache.excel.fileName || "クラウドExcelデータ", localCache.excel.plays, true, cloudExcelTs);
+        } else if (cloudExcelTs) {
+          updateExcelUpdatedAtUI(cloudExcelTs);
         }
       } else {
         ACTIVE_WS_CACHE_META = { wsId, updatedAt: meta.updatedAt, excelFileName: null, excelPlays: null };
@@ -7707,7 +7742,7 @@ async function switchWorkspace(wsId, prefetchedMeta) {
             const res = { fileName: meta.excel.fileName || "クラウドExcelデータ", plays: parsedPlays };
             if (Array.isArray(res.plays) && res.plays.length) {
               ACTIVE_WS_CACHE_META = { wsId, updatedAt: meta.updatedAt || Date.now(), excelFileName: res.fileName, excelPlays: res.plays };
-              processIncomingPlays(res.fileName, res.plays, true);
+              processIncomingPlays(res.fileName, res.plays, true, (meta.excel && meta.excel.updatedAt) || meta.updatedAt || null);
             }
             return res;
           })
@@ -7791,7 +7826,7 @@ async function switchWorkspace(wsId, prefetchedMeta) {
   }
 }
 
-async function cloudSyncExcel(fileName, plays) {
+async function cloudSyncExcel(fileName, plays, forcedNow = null) {
   if (!isCloudActive()) return;
   beginCloudSync("⏳ Excel保存中...");
   try {
@@ -7800,15 +7835,16 @@ async function cloudSyncExcel(fileName, plays) {
     await deleteChunksByPrefix(wsRef, "excel_");
     const jsonStr = JSON.stringify(plays);
     const chunkCount = await writeChunkedString(wsRef, "excel", jsonStr);
-    const excelMeta = { fileName, chunkCount, playCount: plays.length, storedBytes: new Blob([jsonStr]).size };
-    const now = Date.now();
+    const now = forcedNow || Date.now();
+    const excelMeta = { fileName, chunkCount, playCount: plays.length, storedBytes: new Blob([jsonStr]).size, updatedAt: now };
     await wsRef.set({
       excel: excelMeta,
       updatedAt: now
     }, { merge: true });
-    ACTIVE_WS_CACHE_META = { ...(ACTIVE_WS_CACHE_META || {}), wsId, updatedAt: now, excelFileName: fileName, excelPlays: plays };
+    ACTIVE_WS_CACHE_META = { ...(ACTIVE_WS_CACHE_META || {}), wsId, updatedAt: now, excelFileName: fileName, excelPlays: plays, excelUpdatedAt: now };
     saveActiveWorkspaceCache();
     updateLocalWorkspaceMeta(wsId, { excel: excelMeta, updatedAt: now });
+    updateExcelUpdatedAtUI(now);
     endCloudSync(false);
   } catch (err) {
     console.error("Cloud Excel sync error:", err);

@@ -754,17 +754,29 @@
     const cadCnt = Array.isArray(ex.cadencePages) ? ex.cadencePages.length : (ex.cadence ? 1 : 0);
     if (dot) dot.style.background = ml.numColor || "#0432FF";
     if (sum) sum.textContent = `✅ Member List / Cadence 読込済${ex.teamName ? `（${ex.teamName}）` : ""}`;
-    if (det) det.textContent = `OFFメンバー: ${offCnt}名 ／ 4th Down: ${fourthCnt}名 ／ Cadence: ${cadCnt}ページ`;
+    let tsLabel = "";
+    const tsVal = ex.updatedAt || null;
+    if (tsVal && Number.isFinite(Number(tsVal))) {
+      const d = new Date(Number(tsVal));
+      if (!isNaN(d.getTime())) {
+        const pad = n => String(n).padStart(2, "0");
+        tsLabel = ` ／ 🕒 最終更新: ${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+    }
+    if (det) det.textContent = `OFFメンバー: ${offCnt}名 ／ 4th Down: ${fourthCnt}名 ／ Cadence: ${cadCnt}ページ${tsLabel}`;
     panel.style.display = "block";
   }
 
   async function saveExtraToCloud(extraObj) {
     const curWs = (typeof CLOUD_STATE !== "undefined" && CLOUD_STATE.wsId) ? CLOUD_STATE.wsId : "default";
+    const now = Date.now();
+    if (extraObj) extraObj.updatedAt = now;
     try {
       const k = getLocalExtraStorageKey(curWs);
       if (extraObj) localStorage.setItem(k, JSON.stringify(extraObj));
       else localStorage.removeItem(k);
     } catch (_) {}
+    updateExtraPdfStatusUI();
     if (typeof isCloudActive !== "function" || !isCloudActive()) return;
     const wsId = CLOUD_STATE.wsId;
     const wsRef = CLOUD_STATE.db.collection("workspaces").doc(wsId);
@@ -772,13 +784,13 @@
     try {
       if (typeof deleteChunksByPrefix === "function") await deleteChunksByPrefix(wsRef, "extra_");
       if (!extraObj) {
-        await wsRef.set({ extraMeta: null, updatedAt: Date.now() }, { merge: true });
+        await wsRef.set({ extraMeta: null, updatedAt: now }, { merge: true });
       } else {
         const jsonStr = JSON.stringify(extraObj);
         const chunkCount = await writeChunkedString(wsRef, "extra", jsonStr);
         await wsRef.set({
-          extraMeta: { chunkCount, storedBytes: new Blob([jsonStr]).size, updatedAt: Date.now() },
-          updatedAt: Date.now()
+          extraMeta: { chunkCount, storedBytes: new Blob([jsonStr]).size, updatedAt: now },
+          updatedAt: now
         }, { merge: true });
       }
       if (typeof endCloudSync === "function") endCloudSync(false);
@@ -823,6 +835,9 @@
       if (meta.extraMeta && meta.extraMeta.chunkCount > 0) {
         const jsonStr = await readChunkedString(wsRef, "extra", meta.extraMeta.chunkCount);
         MASTER_STATE.extra = JSON.parse(jsonStr);
+        if (MASTER_STATE.extra && !MASTER_STATE.extra.updatedAt && meta.extraMeta.updatedAt) {
+          MASTER_STATE.extra.updatedAt = meta.extraMeta.updatedAt;
+        }
       } else {
         MASTER_STATE.extra = null;
       }
