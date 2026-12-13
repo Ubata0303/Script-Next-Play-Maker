@@ -8458,8 +8458,15 @@
       addSidePlayers(pl.ox, pl.oy, pl.ot, pl.oLabels, pl.ov, pl.oc);
       addSidePlayers(pl.dx, pl.dy, pl.dt, pl.dLabels, pl.dv, pl.dc);
 
-      // Embedded Box shapes (from secondary B rows)
+      // Embedded Box shapes (from secondary B rows; skip hidden boxes completely outside field frame)
+      const FBD_OUT_MARGIN = 150;
       (pl.boxes || []).forEach(bx => {
+        if (
+          bx.bottom > bTop + FBD_OUT_MARGIN ||
+          bx.top < bBottom - FBD_OUT_MARGIN ||
+          bx.right < bLeft - FBD_OUT_MARGIN ||
+          bx.left > bRight + FBD_OUT_MARGIN
+        ) return;
         const x1 = clampX(mapX(bx.left));
         const x2 = clampX(mapX(bx.right));
         const y1 = clampY(mapY(bx.top));
@@ -8491,6 +8498,14 @@
 
       // Lines / Routes / Blocks / Motions (exact 1:1 PlayMaker Pro geometry)
       pl.lines.forEach(ln => {
+        if (!ln.pts || !ln.pts.length) return;
+        // Skip stray PlayMaker Pro lines whose points lie completely outside the visible field frame
+        if (
+          ln.pts.every(p => p.y > bTop + FBD_OUT_MARGIN) ||
+          ln.pts.every(p => p.y < bBottom - FBD_OUT_MARGIN) ||
+          ln.pts.every(p => p.x < bLeft - FBD_OUT_MARGIN) ||
+          ln.pts.every(p => p.x > bRight + FBD_OUT_MARGIN)
+        ) return;
         const mappedPts = ln.pts.map(p => ({
           x: clampX(mapX(p.x)),
           y: clampY(mapY(p.y)),

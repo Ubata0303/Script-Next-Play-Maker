@@ -1557,7 +1557,8 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      flex-wrap: wrap;
+      gap: 10px 12px;
       padding: 12px 18px;
       background: #F8FAFC;
       border-bottom: 1px solid #E2E8F0;
@@ -5433,7 +5434,7 @@ function renderPracticePool() {
 
   // Count how many times each src is already in PB_SELECTED
   const selCounts = {};
-  PB_SELECTED.forEach(p => { const k = p.src || (p.game + "#" + p.play); selCounts[k] = (selCounts[k] || 0) + 1; });
+  PB_SELECTED.forEach(p => { const k = p.src || `${p.game} #${p.play}`; selCounts[k] = (selCounts[k] || 0) + 1; });
 
   // Count past occurrences in saved history (by exact snap src AND by OFF PLAY name)
   const histCounts = getPracticeHistoryCounts();
@@ -6835,6 +6836,8 @@ window.openPdfModal = async function(srcText, histId = null, opts = null) {
 
 window.closePdfModal = function() {
   pdfModalRenderSeq++;
+  clearTimeout(pdfModalAddFeedbackTimer);
+  pdfModalAddFeedbackTimer = null;
   const overlay = document.getElementById("pdfModalOverlay");
   if (overlay) overlay.classList.remove("open");
   document.body.style.overflow = "";
