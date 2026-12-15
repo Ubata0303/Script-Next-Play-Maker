@@ -12309,8 +12309,15 @@
           const excelHash = hStr.includes('L') ? 'L' : (hStr.includes('R') ? 'R' : 'M');
           const autoFieldMode = inferFieldModeFromYardLn(row.yard_ln);
 
+          const hasManualWork = !!(existing && (
+            (Array.isArray(existing.elements) && existing.elements.some(el => el && (el.type === 'line' || el.type === 'pen' || el.type === 'zone' || el.type === 'text'))) ||
+            (existing.memo && String(existing.memo).trim()) ||
+            (existing.noteBoxLeft && (typeof existing.noteBoxLeft === 'string' ? existing.noteBoxLeft.trim() : String(existing.noteBoxLeft.text || '').trim())) ||
+            (existing.noteBoxRight && (typeof existing.noteBoxRight === 'string' ? existing.noteBoxRight.trim() : String(existing.noteBoxRight.text || '').trim()))
+          ));
+
           let cardObj;
-          if (existing && Array.isArray(existing.elements) && existing.elements.length > 0) {
+          if (hasManualWork) {
             // Preserve existing drawings/memos and only refresh Excel title/meta
             cardObj = stripCardForCloud({
               ...existing,
