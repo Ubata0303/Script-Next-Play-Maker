@@ -2488,7 +2488,7 @@
   <button type="button" class="inline-tb-swatch" data-itb-color="#ffffff" style="background:#ffffff;" title="白"></button>
   <span class="inline-tb-sep"></span>
   <button type="button" class="inline-tb-btn" id="itbSizeDown" title="文字を小さく">A-</button>
-  <span class="inline-tb-size-label" id="itbSizeVal">19</span>
+  <span class="inline-tb-size-label" id="itbSizeVal">18</span>
   <button type="button" class="inline-tb-btn" id="itbSizeUp" title="文字を大きく">A+</button>
   <button type="button" class="inline-tb-btn" id="itbBold" title="太字切替">B</button>
   <span class="inline-tb-sep"></span>
@@ -4959,7 +4959,7 @@
       const isTurf = (!forceBw && card.theme === 'turf');
       let col = forceBw ? '#000000' : (el.color || '#1e293b');
       if (isTurf && (col === '#111827' || col === '#1e293b')) col = '#ffffff';
-      const sz = el.size || 19;
+      const sz = el.size || 18;
       const isStart = el.align === 'start';
       const lines = String(el.text || '').split('\n');
       const lineH = sz * 1.18;
@@ -5904,7 +5904,7 @@
       pushUndo();
       const newEl = {
         id: uid(), type: 'text', x: clampX(pt.x), y: clampY(pt.y),
-        text: 'TEXT', color: activeColor, size: 19, bold: true
+        text: 'TEXT', color: activeColor, size: 18, bold: true
       };
       card.elements.push(newEl);
       selectedIds = new Set([newEl.id]);
@@ -6514,7 +6514,7 @@
     inlineToolbar.querySelectorAll('.inline-tb-swatch').forEach(btn => {
       btn.classList.toggle('active', (btn.dataset.itbColor || '').toLowerCase() === curCol);
     });
-    const sz = Math.round(inlineTarget.size || (inlineTarget.type === 'noteBox' ? 16 : 19));
+    const sz = Math.round(inlineTarget.size || 18);
     const sizeLbl = document.getElementById('itbSizeVal');
     if (sizeLbl) sizeLbl.textContent = sz;
     const boldBtn = document.getElementById('itbBold');
@@ -6525,7 +6525,7 @@
     if (!inlineTarget || !inlineAnchor || inlineAnchor.mode !== 'wysiwyg') return;
     const isTitle = inlineTarget.type === 'cardTitle';
     const isNoteBox = inlineTarget.type === 'noteBox';
-    const svgSz = isTitle ? 21.5 : (inlineTarget.size || (isNoteBox ? 18 : 19));
+    const svgSz = isTitle ? 21.5 : (inlineTarget.size || 18);
     const fontPx = Math.max(10, svgSz * inlineAnchor.scale);
     const fontWeight = isTitle ? 800 : (inlineTarget.bold === false ? 600 : 800);
     const fontFamily = 'Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
@@ -6758,7 +6758,8 @@
   document.getElementById('itbSizeDown')?.addEventListener('click', () => {
     if (!inlineTarget || (inlineTarget.type !== 'text' && inlineTarget.type !== 'noteBox')) return;
     pushUndo();
-    inlineTarget.size = clamp(Math.round((inlineTarget.size || (inlineTarget.type === 'noteBox' ? 18 : 19)) - 2), 10, 72);
+    const cur = Math.round(inlineTarget.size || 18);
+    inlineTarget.size = clamp(Math.ceil(cur / 2) * 2 - 2, 10, 72);
     positionInlineWysiwyg();
     syncInlineToolbarState();
     saveToStorage();
@@ -6766,7 +6767,8 @@
   document.getElementById('itbSizeUp')?.addEventListener('click', () => {
     if (!inlineTarget || (inlineTarget.type !== 'text' && inlineTarget.type !== 'noteBox')) return;
     pushUndo();
-    inlineTarget.size = clamp(Math.round((inlineTarget.size || (inlineTarget.type === 'noteBox' ? 18 : 19)) + 2), 10, 72);
+    const cur = Math.round(inlineTarget.size || 18);
+    inlineTarget.size = clamp(Math.floor(cur / 2) * 2 + 2, 10, 72);
     positionInlineWysiwyg();
     syncInlineToolbarState();
     saveToStorage();
@@ -7787,7 +7789,7 @@
           y: FIELD_TOP + 39,
           text: label,
           color: '#111827',
-          size: 51,
+          size: 50,
           bold: true,
           isPageBadge: true
         });
@@ -8623,7 +8625,7 @@
             align: 'start',
             text: txt,
             color: parseFbdColor(t.colorCode, true),
-            size: clamp(exactSize, 10, 72),
+            size: clamp(Math.round(exactSize / 2) * 2, 10, 72),
             bold: true
           });
           if (t.fy < bBottom + 600 && txt.length > 3) memoParts.push(txt.replace(/\n+/g, ' '));
