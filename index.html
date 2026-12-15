@@ -9254,9 +9254,11 @@ function setDrawingStoreList(list) {
   };
   DRAWING_STORE.list.forEach(card => {
     if (!card || !Array.isArray(card.elements)) return;
-    const primaryKey = card.src
-      ? card.src
-      : (card.game && card.playNum ? `${card.game} ${card.playNum}` : (card.normKey || ""));
+    const titleNumM = String(card.titleLine || "").match(/#\s*(\d+)/);
+    const effectivePlayNum = titleNumM ? `#${titleNumM[1]}` : (card.playNum || "");
+    const primaryKey = (card.game && effectivePlayNum)
+      ? `${card.game} ${effectivePlayNum}`
+      : (card.src || card.normKey || "");
     if (primaryKey) {
       addKey(primaryKey, card);
       const m = String(primaryKey).match(/(\d{6}\s+vs\s+[^/#]+?)\s*#\s*(\d+)/i);
