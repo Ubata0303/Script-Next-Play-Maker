@@ -9254,16 +9254,14 @@ function setDrawingStoreList(list) {
   };
   DRAWING_STORE.list.forEach(card => {
     if (!card || !Array.isArray(card.elements)) return;
-    if (card.normKey) {
-      if (!map[card.normKey]) map[card.normKey] = [];
-      if (!map[card.normKey].some(x => x.id === card.id)) map[card.normKey].push(card);
+    const primaryKey = card.src
+      ? card.src
+      : (card.game && card.playNum ? `${card.game} ${card.playNum}` : (card.normKey || ""));
+    if (primaryKey) {
+      addKey(primaryKey, card);
+      const m = String(primaryKey).match(/(\d{6}\s+vs\s+[^/#]+?)\s*#\s*(\d+)/i);
+      if (m) addKey(`${m[1]} #${m[2]}`, card);
     }
-    if (card.src) addKey(card.src, card);
-    if (card.game && card.playNum) {
-      addKey(`${card.game} ${card.playNum}`, card);
-    }
-    const m = String(card.src || card.titleLine || "").match(/(\d{6}\s+vs\s+[^/#]+?)\s*#\s*(\d+)/i);
-    if (m) addKey(`${m[1]} #${m[2]}`, card);
   });
   Object.values(map).forEach(arr => {
     arr.sort((a, b) => (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1) || String(a.id).localeCompare(String(b.id)));
