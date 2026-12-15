@@ -6683,9 +6683,37 @@
         : inlineBox.value.replace(/\r?\n/g, ' ').trim();
       if (target.type === 'cardTitle') {
         const card = getCard();
+        const oldSrc = card.src || '';
+        const oldDocId = card.id || '';
         card.titleLine = val;
-        const numM = val.match(/#\d+/);
-        if (numM) card.playNum = numM[0];
+        const numM = val.match(/#\s*(\d+)/);
+        if (numM) {
+          const newPlayNum = `#${numM[1]}`;
+          const gName = card.game || (activeGameName && activeGameName !== '__script__' ? activeGameName : '');
+          card.playNum = newPlayNum;
+          if (gName && !activeHistoryId) {
+            const newSrc = `${gName} ${newPlayNum}`;
+            if (normalizeDrawingKey(newSrc) !== normalizeDrawingKey(oldSrc)) {
+              card.src = newSrc;
+              const newNk = normalizeDrawingKey(newSrc);
+              let maxP = 0;
+              state.cards.forEach(c => {
+                if (c !== card && normalizeDrawingKey(c.src || '') === newNk) {
+                  maxP = Math.max(maxP, Number(c.pageIdx) || 1);
+                }
+              });
+              card.pageIdx = maxP + 1;
+              card.id = makeDrawingDocId(newSrc, card.pageIdx);
+              if (oldDocId && oldDocId !== card.id && activeWsId && fbDb && cloudUser) {
+                fbDb.collection('workspaces').doc(activeWsId).collection('drawings').doc(oldDocId).delete().catch(() => {});
+                wsDrawingsMap.delete(oldDocId);
+                lastSyncedCardJson.delete(oldDocId);
+              }
+              if (oldSrc) refreshSiblingPageSuffixes(oldSrc);
+              refreshSiblingPageSuffixes(newSrc);
+            }
+          }
+        }
         if (!card.offenseCall && val) card.offenseCall = val;
         renderDeckList();
       } else if (target.type === 'noteBox') {
@@ -6694,7 +6722,7 @@
         card[key] = {
           text: val,
           color: target.color || '#111827',
-          size: target.size || 16,
+          size: target.size || 18,
           bold: target.bold !== false
         };
       } else if (target.type === 'text') {
@@ -10215,10 +10243,24 @@
         showToast('スクリプトのプレー追加は Scout Workflow で行えます（同じプレーの2枚目追加は「複製」を使用）');
         return;
       }
-      const nextNum = `#${state.cards.length + 1}`;
-      state.cards.push(createEmptyCard(nextNum, 'ol_only', getCard().hash, getCard().yardLine));
+      let maxPlayNo = 0;
+      state.cards.forEach(c => {
+        const m = String((c && (c.playNum || c.src || c.titleLine)) || '').match(/#\s*(\d+)/);
+        if (m) maxPlayNo = Math.max(maxPlayNo, parseInt(m[1], 10) || 0);
+      });
+      const nextNum = `#${maxPlayNo + 1}`;
+      const newCard = createEmptyCard(nextNum, 'ol_only', getCard().hash, getCard().yardLine);
+      if (activeGameName && activeGameName !== '__script__') {
+        newCard.game = activeGameName;
+        newCard.src = `${activeGameName} ${nextNum}`;
+        newCard.pageIdx = 1;
+        newCard.id = makeDrawingDocId(newCard.src, 1);
+        newCard.titleLine = `${activeGameName} ${nextNum}`;
+      }
+      const insertAt = state.currentCardIdx + 1;
+      state.cards.splice(insertAt, 0, newCard);
       saveToStorage();
-      selectCard(state.cards.length - 1);
+      selectCard(insertAt);
       showToast(`新規カード ${nextNum} を追加しました`);
     });
     document.getElementById('btnDupCard').addEventListener('click', () => {
@@ -10707,13 +10749,17 @@
     const ddPart = (row.dn != null && row.dn !== '') ? `${row.dn}-${row.dist != null && row.dist !== '' ? row.dist : '?'}` : '';
     const perStr = String(row.personnel || '').trim();
     const normPer = /^\d$/.test(perStr) ? ('0' + perStr) : perStr;
+    const cleanPart = v => {
+      const s = String(v || '').trim();
+      return (!s || /^-+$/.test(s)) ? '' : s;
+    };
     return [
       headPart,
       ddPart,
-      String(row.hash || '').trim(),
-      normPer,
-      String(row.raw_form || row.form || '').trim(),
-      String(row.off_play || '').trim()
+      cleanPart(row.hash),
+      cleanPart(normPer),
+      cleanPart(row.raw_form || row.form),
+      cleanPart(row.off_play)
     ].filter(Boolean).join(' / ');
   }
 
@@ -12213,12 +12259,12 @@
       if (headerRowIdx < 0) continue;
 
       const hdrs = (matrix[headerRowIdx] || []).map(normHdr);
-      const iPlay = findCol(hdrs, ['PLAY #', 'PLAY#', 'PLAY NO', 'NO', '#']);
+      const iPlay = findCol(hdrs, ['OF PLAY#', 'OF PLAY #', 'PLAY #', 'PLAY#', 'PLAY NO', 'NO', '#']);
       const iOdk = findCol(hdrs, ['ODK']);
       const iDn = findCol(hdrs, ['DN', 'DOWN']);
       const iDist = findCol(hdrs, ['DIST', 'DISTANCE']);
       const iYd = findCol(hdrs, ['YARD LN', 'YARDLN', 'YARD LINE', 'BALL ON']);
-      const iHash = findCol(hdrs, ['HASH']);
+      const iHash = findCol(hdrs, ['HASH', 'HASH(D)', 'HASH (D)']);
       const iPer = findCol(hdrs, ['OFF PERSONNEL', 'PERSONNEL', 'PER']);
       const iForm = findCol(hdrs, ['OFF FORM', 'FORMATION', 'FORM']);
       const iShift = findCol(hdrs, ['OFF FORM(B)', 'OFF FORM (B)', 'SHIFT']);

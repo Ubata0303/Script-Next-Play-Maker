@@ -9307,8 +9307,18 @@ function buildFreshDrawingTitle(srcText, card) {
     const src = row.src || `${row.game || ""} #${row.play || ""}`;
     const headPart = (school && !src.toLowerCase().startsWith(school.toLowerCase())) ? `${school} ${src}` : src;
     const ddPart = row.dn != null ? `${row.dn}-${row.dist != null ? row.dist : "?"}` : "";
-    return [headPart, ddPart, row.hash || "", row.personnel || "", row.raw_form || row.form || "", row.off_play || ""]
-      .filter(Boolean).join(" / ");
+    const cleanPart = v => {
+      const s = String(v || "").trim();
+      return (!s || /^-+$/.test(s) || s.toUpperCase() === "UNKNOWN") ? "" : s;
+    };
+    return [
+      headPart,
+      ddPart,
+      cleanPart(row.hash),
+      cleanPart(row.personnel),
+      cleanPart(row.raw_form || row.form),
+      cleanPart(row.off_play)
+    ].filter(Boolean).join(" / ");
   }
   return (card && card.titleLine) || srcText || "";
 }
