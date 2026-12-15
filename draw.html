@@ -12537,10 +12537,14 @@
       if (sitM) { dn = Number(sitM[1]); dist = Number(sitM[2]); }
     }
 
-    let yardLn = (card && card.yardLine != null && card.yardLine !== '' && !isNaN(Number(card.yardLine)))
-      ? Number(card.yardLine) : null;
-    if (yardLn === null && card && card.fieldMode === 'gl') yardLn = 5;
-    else if (yardLn === null && card && card.fieldMode === 'redzone') yardLn = 15;
+    let yardLn = null;
+    if (card && card.fieldMode === 'gl') yardLn = 5;
+    else if (card && card.fieldMode === 'redzone') yardLn = 15;
+    else if (card && card.yardLine != null && card.yardLine !== '' && !isNaN(Number(card.yardLine))) {
+      const ylNum = Number(card.yardLine);
+      // Normal mode cards default to yardLine=20 in ScoutDraw; treat 20 as unspecified (Normal), not Red Zone
+      if (ylNum < 0 || ylNum > 20) yardLn = ylNum;
+    }
 
     let playType = '';
     if (/\b(PASS|3STEP|5STEP|BOOT|SCREEN|PA|PLAY\s*ACTION|NAKED|FLOOD|MESH|SMASH|FOUR\s*VERTS|SLANT|BUBBLE|QUICK|DROPBACK)\b/i.test(offPlay)) {
