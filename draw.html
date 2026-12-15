@@ -4508,15 +4508,45 @@
       }, boxGroup);
       hdrTxt.textContent = 'Scout Team';
 
+      let _noteMeasureCtx = null;
+      const wrapNoteBoxLines = (text, maxW, fontSize, bold) => {
+        if (!_noteMeasureCtx) {
+          try { _noteMeasureCtx = document.createElement('canvas').getContext('2d'); } catch {}
+        }
+        const fontStr = `${bold ? 800 : 600} ${fontSize}px Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif`;
+        if (_noteMeasureCtx) _noteMeasureCtx.font = fontStr;
+        const measure = s => {
+          if (_noteMeasureCtx) return _noteMeasureCtx.measureText(s).width;
+          return [...s].reduce((acc, ch) => acc + (/[\u0000-\u00ff]/.test(ch) ? fontSize * 0.56 : fontSize * 1.0), 0);
+        };
+        const out = [];
+        String(text || '').split('\n').forEach(rawLine => {
+          if (!rawLine) { out.push(''); return; }
+          if (measure(rawLine) <= maxW) { out.push(rawLine); return; }
+          let cur = '';
+          for (const ch of [...rawLine]) {
+            const next = cur + ch;
+            if (cur && measure(next) > maxW) {
+              out.push(cur);
+              cur = ch;
+            } else {
+              cur = next;
+            }
+          }
+          if (cur) out.push(cur);
+        });
+        return out;
+      };
+
       const drawNoteContent = (side, nb, tx, ty) => {
         const rawText = (nb && typeof nb === 'object') ? (nb.text || '') : (typeof nb === 'string' ? nb : '');
         const cleanText = String(rawText).replace(/^\n+|\n+$/g, '');
         if (cleanText.trim()) {
           let col = forceBw ? '#000000' : ((nb && nb.color) || '#111827');
           if (isTurfBg && (col === '#111827' || col === '#1e293b')) col = '#ffffff';
-          const sz = (nb && nb.size) ? Number(nb.size) : 16;
+          const sz = (nb && nb.size) ? Number(nb.size) : 18;
           const bold = !(nb && nb.bold === false);
-          const lines = cleanText.split('\n');
+          const lines = wrapNoteBoxLines(cleanText, FIELD_W / 2 - 24, sz, bold);
           const lineH = sz * 1.18;
           const baseY = ty + sz * 0.88;
           const tEl = svgEl('text', {
@@ -5747,13 +5777,13 @@
       e.preventDefault();
       const side = noteBoxEl.getAttribute('data-note-box') === 'right' ? 'right' : 'left';
       const nb = side === 'left' ? card.noteBoxLeft : card.noteBoxRight;
-      const nbObj = (nb && typeof nb === 'object') ? nb : { text: typeof nb === 'string' ? nb : '', color: '#111827', size: 16, bold: true };
+      const nbObj = (nb && typeof nb === 'object') ? nb : { text: typeof nb === 'string' ? nb : '', color: '#111827', size: 18, bold: true };
       openInlineEditor({
         type: 'noteBox',
         side,
         text: nbObj.text || '',
         color: nbObj.color || '#111827',
-        size: nbObj.size || 16,
+        size: nbObj.size || 18,
         bold: nbObj.bold !== false
       }, e.clientX, e.clientY);
       return;
@@ -6495,19 +6525,35 @@
     if (!inlineTarget || !inlineAnchor || inlineAnchor.mode !== 'wysiwyg') return;
     const isTitle = inlineTarget.type === 'cardTitle';
     const isNoteBox = inlineTarget.type === 'noteBox';
-    const svgSz = isTitle ? 21.5 : (inlineTarget.size || (isNoteBox ? 16 : 19));
+    const svgSz = isTitle ? 21.5 : (inlineTarget.size || (isNoteBox ? 18 : 19));
     const fontPx = Math.max(10, svgSz * inlineAnchor.scale);
     const fontWeight = isTitle ? 800 : (inlineTarget.bold === false ? 600 : 800);
     const fontFamily = 'Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
-    const { w: measuredW, h: measuredH } = measureWysiwygBox(inlineBox.value, fontPx, fontWeight, fontFamily);
-    const w = isNoteBox ? Math.max(measuredW, Math.round((FIELD_W / 2 - 24) * inlineAnchor.scale)) : measuredW;
-    const h = isNoteBox ? Math.max(measuredH, Math.round((inlineTarget.side === 'right' ? 34 : 50) * inlineAnchor.scale)) : measuredH;
-
     inlineBox.style.fontSize = fontPx.toFixed(1) + 'px';
     inlineBox.style.fontWeight = String(fontWeight);
     inlineBox.style.lineHeight = '1.18';
-    inlineBox.style.width = w + 'px';
-    inlineBox.style.height = h + 'px';
+    let w, h;
+    if (isNoteBox) {
+      // Add 11px (padding 4px*2 + border 1.5px*2) so inner text width matches SVG (FIELD_W/2 - 24) 1:1
+      w = Math.round((FIELD_W / 2 - 24) * inlineAnchor.scale) + 11;
+      const minH = Math.round((inlineTarget.side === 'right' ? 34 : 50) * inlineAnchor.scale);
+      inlineBox.style.whiteSpace = 'pre-wrap';
+      inlineBox.style.overflowWrap = 'break-word';
+      inlineBox.style.wordBreak = 'break-word';
+      inlineBox.style.width = w + 'px';
+      inlineBox.style.height = 'auto';
+      h = Math.max(minH, inlineBox.scrollHeight + 2);
+      inlineBox.style.height = h + 'px';
+    } else {
+      inlineBox.style.whiteSpace = 'pre';
+      inlineBox.style.overflowWrap = 'normal';
+      inlineBox.style.wordBreak = 'normal';
+      const { w: measuredW, h: measuredH } = measureWysiwygBox(inlineBox.value, fontPx, fontWeight, fontFamily);
+      w = measuredW;
+      h = measuredH;
+      inlineBox.style.width = w + 'px';
+      inlineBox.style.height = h + 'px';
+    }
 
     let left = inlineAnchor.align === 'start'
       ? inlineAnchor.x - 4
@@ -6712,7 +6758,7 @@
   document.getElementById('itbSizeDown')?.addEventListener('click', () => {
     if (!inlineTarget || (inlineTarget.type !== 'text' && inlineTarget.type !== 'noteBox')) return;
     pushUndo();
-    inlineTarget.size = clamp(Math.round((inlineTarget.size || (inlineTarget.type === 'noteBox' ? 16 : 19)) - 2), 10, 72);
+    inlineTarget.size = clamp(Math.round((inlineTarget.size || (inlineTarget.type === 'noteBox' ? 18 : 19)) - 2), 10, 72);
     positionInlineWysiwyg();
     syncInlineToolbarState();
     saveToStorage();
@@ -6720,7 +6766,7 @@
   document.getElementById('itbSizeUp')?.addEventListener('click', () => {
     if (!inlineTarget || (inlineTarget.type !== 'text' && inlineTarget.type !== 'noteBox')) return;
     pushUndo();
-    inlineTarget.size = clamp(Math.round((inlineTarget.size || (inlineTarget.type === 'noteBox' ? 16 : 19)) + 2), 10, 72);
+    inlineTarget.size = clamp(Math.round((inlineTarget.size || (inlineTarget.type === 'noteBox' ? 18 : 19)) + 2), 10, 72);
     positionInlineWysiwyg();
     syncInlineToolbarState();
     saveToStorage();

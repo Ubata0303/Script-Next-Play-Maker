@@ -9964,14 +9964,44 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
     }, nbGroup);
     hdr.textContent = "Scout Team";
 
+    let _wfNoteCtx = null;
+    const wrapNoteLines = (text, maxW, fontSize, bold) => {
+      if (!_wfNoteCtx) {
+        try { _wfNoteCtx = document.createElement("canvas").getContext("2d"); } catch (_) {}
+      }
+      const fontStr = `${bold ? 800 : 600} ${fontSize}px Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif`;
+      if (_wfNoteCtx) _wfNoteCtx.font = fontStr;
+      const measure = s => {
+        if (_wfNoteCtx) return _wfNoteCtx.measureText(s).width;
+        return [...s].reduce((acc, ch) => acc + (/[\u0000-\u00ff]/.test(ch) ? fontSize * 0.56 : fontSize * 1.0), 0);
+      };
+      const out = [];
+      String(text || "").split("\n").forEach(rawLine => {
+        if (!rawLine) { out.push(""); return; }
+        if (measure(rawLine) <= maxW) { out.push(rawLine); return; }
+        let cur = "";
+        for (const ch of [...rawLine]) {
+          const next = cur + ch;
+          if (cur && measure(next) > maxW) {
+            out.push(cur);
+            cur = ch;
+          } else {
+            cur = next;
+          }
+        }
+        if (cur) out.push(cur);
+      });
+      return out;
+    };
+
     const drawNote = (nb, tx, ty) => {
       const raw = (nb && typeof nb === "object") ? (nb.text || "") : (typeof nb === "string" ? nb : "");
       const clean = String(raw).replace(/^\n+|\n+$/g, "");
       if (!clean.trim()) return;
       const col = (nb && nb.color) || "#111827";
-      const sz = (nb && nb.size) ? Number(nb.size) : 16;
+      const sz = (nb && nb.size) ? Number(nb.size) : 18;
       const bold = !(nb && nb.bold === false);
-      const lines = clean.split("\n");
+      const lines = wrapNoteLines(clean, FIELD_W / 2 - 24, sz, bold);
       const lineH = sz * 1.18;
       const tEl = elSvg("text", {
         x: tx, y: ty + sz * 0.88, fill: col,
