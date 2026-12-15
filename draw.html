@@ -11372,7 +11372,7 @@
           </div>
         </div>
         <div class="game-row-actions">
-          <button class="btn sm excel-game-btn" title="この試合の作図カード枠として Excel (.xlsx/.csv) をインポート（Draw専用・Workflowには影響しません）">📊 Excel</button>
+          <button class="btn sm excel-game-btn" title="この試合に Excel (.xlsx/.csv) をインポート（Draw＋WT/練習スクリプトに反映・レポートには出ません）">📊 Excel</button>
           <button class="btn sm fbd-game-btn" title="この試合に .fbd ファイルをインポート">📂 FBD</button>
           ${isCurrent ? '<span class="ok-badge">編集中</span>' : '<button class="btn sm primary join-btn">開く</button>'}
           ${g.drawnCount > 0 ? '<button class="mini-btn del del-room-btn" title="この試合の作図データを削除">✕</button>' : ''}
@@ -12365,6 +12365,57 @@
         await batch.commit();
       }
 
+      // Also save into practice-only Excel chunks (visible in 3.Walkthrough & 4.Practice Script, NEVER in 1.Import or 2.Scouting Report)
+      try {
+        const wsDoc = await wsRef.get();
+        const wsMeta = wsDoc.exists ? (wsDoc.data() || {}) : {};
+        let existingPractice = [];
+        if (wsMeta.practiceExcel && wsMeta.practiceExcel.chunkCount > 0) {
+          const snaps = await Promise.all(
+            Array.from({ length: wsMeta.practiceExcel.chunkCount }, (_, ci) => wsRef.collection('chunks').doc(`practice_excel_${ci}`).get())
+          );
+          const rawJson = snaps.map(s => (s.exists ? (s.data().data || '') : '')).join('');
+          if (rawJson) {
+            const parsed = JSON.parse(rawJson);
+            if (Array.isArray(parsed)) existingPractice = parsed;
+          }
+        }
+        const normG = s => String(s || '').trim().toLowerCase();
+        const targetNorm = normG(gameName);
+        const keptPractice = existingPractice.filter(r => normG(r.game || r.opp_team) !== targetNorm);
+        const taggedRows = rows.map(r => ({ ...r, _isOriginal: true }));
+        const mergedPractice = [...keptPractice, ...taggedRows];
+
+        const oldChunkSnap = await wsRef.collection('chunks').get();
+        const delRefs = [];
+        oldChunkSnap.forEach(d => { if (d.id.startsWith('practice_excel_')) delRefs.push(d.ref); });
+        for (let i = 0; i < delRefs.length; i += 350) {
+          const b = fbDb.batch();
+          delRefs.slice(i, i + 350).forEach(ref => b.delete(ref));
+          await b.commit();
+        }
+
+        const CHUNK_SIZE = 600000;
+        const pJsonStr = JSON.stringify(mergedPractice);
+        const pChunks = [];
+        for (let i = 0; i < pJsonStr.length; i += CHUNK_SIZE) {
+          pChunks.push(pJsonStr.slice(i, i + CHUNK_SIZE));
+        }
+        if (!pChunks.length) pChunks.push('[]');
+        await Promise.all(pChunks.map((c, ci) => wsRef.collection('chunks').doc(`practice_excel_${ci}`).set({ data: c })));
+        await wsRef.set({
+          practiceExcel: {
+            chunkCount: pChunks.length,
+            playCount: mergedPractice.length,
+            storedBytes: new Blob([pJsonStr]).size,
+            updatedAt: now,
+            updatedBy: by
+          }
+        }, { merge: true });
+      } catch (pErr) {
+        console.warn('practiceExcel sync warning:', pErr);
+      }
+
       if (selectedWsId === wsId) {
         savedDocs.forEach(d => wsDrawingsMap.set(d.id, d));
       }
@@ -12372,7 +12423,7 @@
         applyRemoteDrawingsToActiveGame();
       }
       renderCloudModalState();
-      showToast(`「${gameName}」に ${rows.length} プレーのカード枠をインポートしました（Draw専用）`);
+      showToast(`「${gameName}」に ${rows.length} プレーをインポートしました（Draw・WT・練習スクリプトへ反映）`);
     } catch (err) {
       renderCloudModalState();
       alert(`「${gameName}」へのExcel取込エラー: ${err.message}`);
@@ -12645,6 +12696,53 @@
         const batch = fbDb.batch();
         targets.slice(i, i + 350).forEach(id => batch.delete(wsRef.collection('drawings').doc(id)));
         await batch.commit();
+      }
+      // Also clean up practice-only Excel rows for this game if present (never touches main Excel!)
+      try {
+        const wsDoc = await wsRef.get();
+        const wsMeta = wsDoc.exists ? (wsDoc.data() || {}) : {};
+        if (wsMeta.practiceExcel && wsMeta.practiceExcel.chunkCount > 0) {
+          const snaps = await Promise.all(
+            Array.from({ length: wsMeta.practiceExcel.chunkCount }, (_, ci) => wsRef.collection('chunks').doc(`practice_excel_${ci}`).get())
+          );
+          const rawJson = snaps.map(s => (s.exists ? (s.data().data || '') : '')).join('');
+          const parsed = rawJson ? JSON.parse(rawJson) : [];
+          if (Array.isArray(parsed)) {
+            const normG = s => String(s || '').trim().toLowerCase();
+            const targetNorm = normG(gameName);
+            const remaining = parsed.filter(r => normG(r.game || r.opp_team) !== targetNorm);
+            if (remaining.length !== parsed.length) {
+              const oldSnap = await wsRef.collection('chunks').get();
+              const delRefs = [];
+              oldSnap.forEach(d => { if (d.id.startsWith('practice_excel_')) delRefs.push(d.ref); });
+              for (let i = 0; i < delRefs.length; i += 350) {
+                const b = fbDb.batch();
+                delRefs.slice(i, i + 350).forEach(ref => b.delete(ref));
+                await b.commit();
+              }
+              if (remaining.length > 0) {
+                const CHUNK_SIZE = 600000;
+                const pStr = JSON.stringify(remaining);
+                const pChunks = [];
+                for (let i = 0; i < pStr.length; i += CHUNK_SIZE) pChunks.push(pStr.slice(i, i + CHUNK_SIZE));
+                await Promise.all(pChunks.map((c, ci) => wsRef.collection('chunks').doc(`practice_excel_${ci}`).set({ data: c })));
+                await wsRef.set({
+                  practiceExcel: {
+                    chunkCount: pChunks.length,
+                    playCount: remaining.length,
+                    storedBytes: new Blob([pStr]).size,
+                    updatedAt: Date.now(),
+                    updatedBy: getCloudUserName()
+                  }
+                }, { merge: true });
+              } else {
+                await wsRef.set({ practiceExcel: null }, { merge: true });
+              }
+            }
+          }
+        }
+      } catch (pDelErr) {
+        console.warn('practiceExcel cleanup warning:', pDelErr);
       }
       showToast(`試合「${gameName}」の作図データを削除しました`);
     } catch (err) {

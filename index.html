@@ -2899,7 +2899,58 @@
 "use strict";
 
 let RAW_DATA = [];
+let PRACTICE_ONLY_DATA = [];
+let IMPORT_ORIGINAL_DATA = [];
 let PARSED_TEMP_PLAYS = null;
+
+function isOriginalPracticeGame(name) {
+  const s = String(name || "").trim();
+  if (!s) return false;
+  return /^000000\b/i.test(s) || /\boriginal\b/i.test(s);
+}
+
+function normalizePlayRecord(p, idx, forceOriginal = false) {
+  const playNum = p.play || p["OF PLAY#"] || p["PLAY #"] || (idx + 1);
+  const opp = p.opp_team || p["OPP TEAM"] || p.game || "Game";
+  let type = p.type || p["PLAY TYPE"] || "";
+  if (/run/i.test(type)) type = "Run";
+  else if (/pass/i.test(type)) type = "Pass";
+  const src = p.src || (opp + " #" + playNum);
+  const gain = typeof p.gain === "number" ? p.gain : (Number(p.gain || p["GN/LS"]) || 0);
+
+  const form = String(p.form || p["OFF FORM"] || "UNKNOWN").trim();
+  const rawPer = String(p.personnel || "").trim();
+  const personnel = /^\d$/.test(rawPer) ? ("0" + rawPer) : rawPer;
+  const isHeavy = /^(12|21|22|13|20)/.test(personnel) || /TE|DOUBLE|I FORM|PRO|WING/i.test(form);
+
+  return {
+    game: opp,
+    play: playNum,
+    src: src,
+    odk: String(p.odk || "O").toUpperCase(),
+    dn: p.dn ? Number(p.dn) : null,
+    dist: p.dist ? Number(p.dist) : null,
+    yard_ln: (p.yard_ln !== undefined && p.yard_ln !== null && p.yard_ln !== "") ? Number(p.yard_ln) : null,
+    hash: String(p.hash ?? p["HASH"] ?? "").trim(),
+    personnel: personnel,
+    form: form,
+    raw_form: String(p.raw_form ?? p.form ?? p["OFF FORM"] ?? "").trim(),
+    motion: String(p.motion ?? p["MOTION"] ?? "").trim(),
+    shift: String(p.shift ?? p["OFF FORM(B)"] ?? p["OFF FORM (B)"] ?? "").trim(),
+    two_min: String(p.two_min ?? p["2min"] ?? p["2MIN"] ?? "").trim(),
+    off_play: String(p.off_play || p["OFF PLAY"] || "UNKNOWN").trim(),
+    type: type,
+    play_type_d: String(p.play_type_d || p["PLAY TYPE (D)"] || type || "").trim(),
+    pass_zone: (p.pass_zone >= 1 && p.pass_zone <= 9) ? Number(p.pass_zone) : null,
+    gain: gain,
+    family: isHeavy ? "heavy" : "spread",
+    _isOriginal: !!(forceOriginal || p._isOriginal || isOriginalPracticeGame(opp))
+  };
+}
+
+function getAllScriptPlays() {
+  return [...RAW_DATA, ...IMPORT_ORIGINAL_DATA, ...PRACTICE_ONLY_DATA];
+}
 
 const FILTER_STATE = {
   odk: "O",
@@ -3466,43 +3517,9 @@ async function loadData() {
 
 function setupDataset(json) {
   const arr = json.plays || (Array.isArray(json) ? json : []);
-  RAW_DATA = arr.map((p, idx) => {
-    const playNum = p.play || p["OF PLAY#"] || p["PLAY #"] || (idx + 1);
-    const opp = p.opp_team || p["OPP TEAM"] || p.game || "Game";
-    let type = p.type || p["PLAY TYPE"] || "";
-    if (/run/i.test(type)) type = "Run";
-    else if (/pass/i.test(type)) type = "Pass";
-    const src = p.src || (opp + " #" + playNum);
-    const gain = typeof p.gain === "number" ? p.gain : (Number(p.gain || p["GN/LS"]) || 0);
-
-    const form = String(p.form || p["OFF FORM"] || "UNKNOWN").trim();
-    const rawPer = String(p.personnel || "").trim();
-    const personnel = /^\d$/.test(rawPer) ? ("0" + rawPer) : rawPer;
-    const isHeavy = /^(12|21|22|13|20)/.test(personnel) || /TE|DOUBLE|I FORM|PRO|WING/i.test(form);
-
-    return {
-      game: opp,
-      play: playNum,
-      src: src,
-      odk: String(p.odk || "O").toUpperCase(),
-      dn: p.dn ? Number(p.dn) : null,
-      dist: p.dist ? Number(p.dist) : null,
-      yard_ln: (p.yard_ln !== undefined && p.yard_ln !== null && p.yard_ln !== "") ? Number(p.yard_ln) : null,
-      hash: String(p.hash ?? p["HASH"] ?? "").trim(),
-      personnel: personnel,
-      form: form,
-      raw_form: String(p.form ?? p["OFF FORM"] ?? "").trim(),
-      motion: String(p.motion ?? p["MOTION"] ?? "").trim(),
-      shift: String(p.shift ?? p["OFF FORM(B)"] ?? p["OFF FORM (B)"] ?? "").trim(),
-      two_min: String(p.two_min ?? p["2min"] ?? p["2MIN"] ?? "").trim(),
-      off_play: String(p.off_play || p["OFF PLAY"] || "UNKNOWN").trim(),
-      type: type,
-      play_type_d: String(p.play_type_d || p["PLAY TYPE (D)"] || type || "").trim(),
-      pass_zone: (p.pass_zone >= 1 && p.pass_zone <= 9) ? Number(p.pass_zone) : null,
-      gain: gain,
-      family: isHeavy ? "heavy" : "spread"
-    };
-  });
+  const allNormalized = arr.map((p, idx) => normalizePlayRecord(p, idx, false));
+  RAW_DATA = allNormalized.filter(r => !r._isOriginal);
+  IMPORT_ORIGINAL_DATA = allNormalized.filter(r => r._isOriginal);
 
   createGamePills();
   createPersonnelPills();
@@ -3894,7 +3911,7 @@ try {
 function onEnterScriptMode(mode) {
   const st = SCRIPT_MODES[mode];
   const p = st.prefix;
-  const games = [...new Set(RAW_DATA.map(x => x.game).filter(Boolean))].sort();
+  const games = [...new Set(getAllScriptPlays().map(x => x.game).filter(Boolean))].sort();
   [...st.games].forEach(g => { if (!games.includes(g)) st.games.delete(g); });
   const box = document.getElementById(p + "GamePills");
   box.innerHTML = "";
@@ -3992,7 +4009,7 @@ function buildScriptFor(mode) {
   if (ydMin > ydMax) [ydMin, ydMax] = [ydMax, ydMin];
 
   // 1) Pool = opponent OFFENSE rows only, real snaps with a play name and Run/Pass type
-  const pool = RAW_DATA.filter(row =>
+  const pool = getAllScriptPlays().filter(row =>
     row.odk === "O" &&
     [1, 2, 3, 4].includes(row.dn) &&
     (row.type === "Run" || row.type === "Pass") &&
@@ -4707,13 +4724,15 @@ try {
 } catch (e) {}
 
 function getPracticeOffensePlays() {
-  return RAW_DATA.filter(p => p.odk === "O");
+  return getAllScriptPlays().filter(p => !p.odk || p.odk === "O");
 }
 
 function onEnterPracticeBuilder() {
-  if (PB_LAST_DATA_REF !== RAW_DATA) {
-    PB_LAST_DATA_REF = RAW_DATA;
-    PB_SELECTED = [];
+  const sig = `${RAW_DATA.length}_${IMPORT_ORIGINAL_DATA.length}_${PRACTICE_ONLY_DATA.length}`;
+  if (PB_LAST_DATA_REF !== sig) {
+    const isInitialOrWsChange = PB_LAST_DATA_REF === null || String(PB_LAST_DATA_REF).split("_")[0] !== String(RAW_DATA.length);
+    PB_LAST_DATA_REF = sig;
+    if (isInitialOrWsChange && !PB_SELECTED.length) PB_SELECTED = [];
     populatePracticeSearchOptions();
   }
   renderFbdChips();
@@ -5512,7 +5531,7 @@ function renderPracticePool() {
           ${added ? `<span class="pb-added-cnt">×${added}</span>` : ""}
         </td>
         <td>${histCell}</td>
-        <td class="sc-src">${renderSrcCell(srcText)}</td>
+        <td class="sc-src">${renderSrcCell(srcText)}${p._isOriginal ? '<span style="display:inline-block;padding:1px 6px;border-radius:999px;background:#EDE9FE;color:#6D28D9;font-size:10.5px;font-weight:800;margin-left:5px;vertical-align:middle;">オリジナル</span>' : ''}</td>
         <td>${ballOnStr ? escapeHtml(ballOnStr) : dash}</td>
         <td>${escapeHtml(ddStr)}</td>
         <td>${p.hash ? escapeHtml(p.hash) : dash}</td>
@@ -7098,6 +7117,8 @@ async function deleteChunksByPrefix(wsRef, prefix) {
 function resetLocalWorkspaceViews() {
   PARSED_TEMP_PLAYS = null;
   RAW_DATA = [];
+  PRACTICE_ONLY_DATA = [];
+  IMPORT_ORIGINAL_DATA = [];
   if (typeof PB_SELECTED !== "undefined") PB_SELECTED = [];
   if (typeof PB_EDITING_HIST_ID !== "undefined") {
     PB_EDITING_HIST_ID = null;
@@ -7199,6 +7220,9 @@ function estimateWorkspaceUsage(w) {
   let excel = 0;
   if (w.excel) {
     excel = w.excel.storedBytes || ((w.excel.playCount || 0) * 320) || ((w.excel.chunkCount || 0) * 120000);
+  }
+  if (w.practiceExcel) {
+    excel += w.practiceExcel.storedBytes || ((w.practiceExcel.playCount || 0) * 320) || 0;
   }
   let fbd = 0;
   if (Array.isArray(w.fbdFiles)) {
@@ -7633,6 +7657,20 @@ async function switchWorkspace(wsId, prefetchedMeta) {
     if (seq !== wsSwitchSeq) { endCloudSync(false); return; }
 
     // 1.5) Subscribe to live drawings from draw.html (single onSnapshot eliminates redundant double-read quota usage)
+    if (meta.practiceExcel && meta.practiceExcel.chunkCount > 0) {
+      readChunkedString(wsRef, "practice_excel", meta.practiceExcel.chunkCount).then(rawStr => {
+        if (seq !== wsSwitchSeq) return;
+        const parsed = JSON.parse(rawStr);
+        PRACTICE_ONLY_DATA = Array.isArray(parsed)
+          ? parsed.map((p, idx) => normalizePlayRecord(p, idx, true))
+          : [];
+        if (typeof populatePracticeSearchOptions === "function") populatePracticeSearchOptions();
+        if (typeof renderPracticePool === "function") renderPracticePool();
+        if (typeof wtBlockRefreshHeader === "function") wtBlockRefreshHeader();
+      }).catch(err => console.warn("practiceExcel load warning:", err));
+    } else {
+      PRACTICE_ONLY_DATA = [];
+    }
     const applyDrawingsSnap = snap => {
       if (seq !== wsSwitchSeq) return;
       const list = snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
@@ -7653,7 +7691,7 @@ async function switchWorkspace(wsId, prefetchedMeta) {
       updateCachedWsUsage(wsId, { history: list.length ? calcJsonBytes(list) : 0, historyCount: list.length });
       updateCloudUsageBadge();
       if (typeof renderPracticeHistory === "function") renderPracticeHistory();
-      if (RAW_DATA.length && typeof renderPracticePool === "function") renderPracticePool();
+      if (getAllScriptPlays().length && typeof renderPracticePool === "function") renderPracticePool();
     }, err => {
       console.error("History snapshot error:", err);
     });
@@ -7702,7 +7740,7 @@ async function switchWorkspace(wsId, prefetchedMeta) {
         FBD_STORE.files = parsedFbds;
         rebuildFbdIndex();
         renderFbdChips();
-        if (RAW_DATA.length) {
+        if (getAllScriptPlays().length) {
           if (typeof renderPracticePool === "function") renderPracticePool();
           if (typeof renderPracticeScript === "function") renderPracticeScript();
         }
@@ -7810,7 +7848,7 @@ async function switchWorkspace(wsId, prefetchedMeta) {
       FBD_STORE.files = restoredFbds;
       rebuildFbdIndex();
       renderFbdChips();
-      if (RAW_DATA.length) {
+      if (getAllScriptPlays().length) {
         if (typeof renderPracticePool === "function") renderPracticePool();
         if (typeof renderPracticeScript === "function") renderPracticeScript();
       }
@@ -8347,7 +8385,7 @@ function wtBlockSubscribeCloudPatterns() {
 }
 
 function wtBlockGetAllGames() {
-  const offPlays = RAW_DATA.filter(p => !p.odk || p.odk === "O");
+  const offPlays = getPracticeOffensePlays();
   return [...new Set(offPlays.map(p => String(p.game || "").trim()).filter(Boolean))].sort();
 }
 
@@ -8448,7 +8486,7 @@ window.wtBlockClearGames = function(scopeKey) {
 function wtBlockRefreshHeaderCountOnly() {
   const cntEl = document.getElementById("wtBlockDataCount");
   const genBtn = document.getElementById("wtbGenerateBtn");
-  const offPlays = RAW_DATA.filter(p => !p.odk || p.odk === "O");
+  const offPlays = getPracticeOffensePlays();
   const globalSet = new Set(WTB_STATE.globalGames || []);
   const activePlays = globalSet.size > 0 ? offPlays.filter(p => globalSet.has(String(p.game || "").trim())) : offPlays;
   if (cntEl) {
@@ -8484,7 +8522,7 @@ document.addEventListener("click", () => {
 function wtBlockRefreshHeader(keepGlobalMenuOpen = false) {
   const cntEl = document.getElementById("wtBlockDataCount");
   const genBtn = document.getElementById("wtbGenerateBtn");
-  const offPlays = RAW_DATA.filter(p => !p.odk || p.odk === "O");
+  const offPlays = getPracticeOffensePlays();
   const allGames = wtBlockGetAllGames();
   const validGlobal = (WTB_STATE.globalGames || []).filter(g => allGames.includes(g));
   WTB_STATE.globalGames = validGlobal;
@@ -8967,7 +9005,7 @@ function wtBlockShuffle(arr) {
 }
 
 window.wtBlockGenerate = function() {
-  const allOffPlays = RAW_DATA.filter(p => !p.odk || p.odk === "O");
+  const allOffPlays = getPracticeOffensePlays();
   if (!allOffPlays.length) {
     alert("まず「1. インポート」でExcelデータを読み込んでください。");
     return;
@@ -9245,7 +9283,7 @@ function matchDrawingCard(srcText) {
 
 function buildFreshDrawingTitle(srcText, card) {
   const normTarget = normalizeDrawingKey(srcText || (card && card.src) || "");
-  const row = (Array.isArray(RAW_DATA) ? RAW_DATA : []).find(p => {
+  const row = getAllScriptPlays().find(p => {
     const s = p.src || `${p.game || ""} #${p.play || ""}`;
     return normalizeDrawingKey(s) === normTarget;
   });
@@ -9362,9 +9400,10 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
   let resolvedMode = card.fieldMode || "normal";
   if (resolvedMode === "redzone" && Number(card.rzLayoutVer) !== 2) {
     let yl = card.yardLine;
-    if (Array.isArray(RAW_DATA) && card.src) {
+    const allScriptForTitle = getAllScriptPlays();
+    if (allScriptForTitle.length && card.src) {
       const nk = normalizeDrawingKey(card.src);
-      const hit = RAW_DATA.find(p => normalizeDrawingKey(p.src || `${p.game || ""} #${p.play || ""}`) === nk);
+      const hit = allScriptForTitle.find(p => normalizeDrawingKey(p.src || `${p.game || ""} #${p.play || ""}`) === nk);
       if (hit && hit.yard_ln != null && hit.yard_ln !== "") yl = hit.yard_ln;
     }
     const yNum = Number(yl);
