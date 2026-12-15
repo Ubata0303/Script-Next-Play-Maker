@@ -2759,6 +2759,7 @@
               <button class="btn sm" id="btnCloudBulkFbd" title="過去の .fbd 試合ファイルを1つ〜複数まとめてこの対戦校へ保存">📂 FBD一括取込</button>
               <input type="file" id="fileCloudBulkFbd" accept=".fbd,.txt" multiple style="display:none;">
               <input type="file" id="fileCloudSingleGameFbd" accept=".fbd,.txt" style="display:none;">
+              <input type="file" id="fileCloudSingleGameExcel" accept=".xlsx,.csv" style="display:none;">
               <span style="font-size:11px;color:var(--text-muted);" id="cloudGamesCountLabel"></span>
             </div>
 
@@ -11371,16 +11372,26 @@
           </div>
         </div>
         <div class="game-row-actions">
+          <button class="btn sm excel-game-btn" title="この試合の作図カード枠として Excel (.xlsx/.csv) をインポート（Draw専用・Workflowには影響しません）">📊 Excel</button>
           <button class="btn sm fbd-game-btn" title="この試合に .fbd ファイルをインポート">📂 FBD</button>
           ${isCurrent ? '<span class="ok-badge">編集中</span>' : '<button class="btn sm primary join-btn">開く</button>'}
           ${g.drawnCount > 0 ? '<button class="mini-btn del del-room-btn" title="この試合の作図データを削除">✕</button>' : ''}
         </div>
       `;
       item.addEventListener('click', async e => {
-        if (e.target.closest('.del-room-btn') || e.target.closest('.fbd-game-btn')) return;
+        if (e.target.closest('.del-room-btn') || e.target.closest('.fbd-game-btn') || e.target.closest('.excel-game-btn')) return;
         await openWorkspaceGame(selectedWsId, wsName, g.name);
         closeModal('cloudModal');
       });
+      const excelBtn = item.querySelector('.excel-game-btn');
+      if (excelBtn) {
+        excelBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          pendingSingleExcelTarget = { wsId: selectedWsId, wsName, gameName: g.name };
+          const inp = document.getElementById('fileCloudSingleGameExcel');
+          if (inp) inp.click();
+        });
+      }
       const fbdBtn = item.querySelector('.fbd-game-btn');
       if (fbdBtn) {
         fbdBtn.addEventListener('click', e => {
@@ -12149,6 +12160,217 @@
   }
 
   let pendingSingleFbdTarget = null;
+  let pendingSingleExcelTarget = null;
+
+  async function parseHudlExcelForSpecificGame(file, gameName) {
+    const wb = await loadWorkbookFromFile(file);
+    const sheets = (wb && Array.isArray(wb.sheets)) ? wb.sheets.filter(s => !s.hidden) : [];
+    const targetSheets = sheets.length ? sheets : ((wb && wb.sheets) || []);
+    if (!targetSheets.length) throw new Error('読み込めるシートが見つかりません');
+
+    const normHdr = s => String(s || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    const findCol = (hdrs, candidates) => {
+      for (const c of candidates) {
+        const idx = hdrs.indexOf(c);
+        if (idx >= 0) return idx;
+      }
+      return -1;
+    };
+
+    const parsedPlays = [];
+    for (const sh of targetSheets) {
+      const matrix = await sh.getMatrix();
+      if (!Array.isArray(matrix) || matrix.length < 2) continue;
+
+      let headerRowIdx = -1;
+      for (let r = 0; r < Math.min(12, matrix.length); r++) {
+        const rowNorm = (matrix[r] || []).map(normHdr);
+        if (
+          rowNorm.includes('PLAY #') || rowNorm.includes('PLAY#') ||
+          rowNorm.includes('OFF FORM') || rowNorm.includes('OFF PLAY') ||
+          (rowNorm.includes('DN') && rowNorm.includes('DIST'))
+        ) {
+          headerRowIdx = r;
+          break;
+        }
+      }
+      if (headerRowIdx < 0) continue;
+
+      const hdrs = (matrix[headerRowIdx] || []).map(normHdr);
+      const iPlay = findCol(hdrs, ['PLAY #', 'PLAY#', 'PLAY NO', 'NO', '#']);
+      const iOdk = findCol(hdrs, ['ODK']);
+      const iDn = findCol(hdrs, ['DN', 'DOWN']);
+      const iDist = findCol(hdrs, ['DIST', 'DISTANCE']);
+      const iYd = findCol(hdrs, ['YARD LN', 'YARDLN', 'YARD LINE', 'BALL ON']);
+      const iHash = findCol(hdrs, ['HASH']);
+      const iPer = findCol(hdrs, ['OFF PERSONNEL', 'PERSONNEL', 'PER']);
+      const iForm = findCol(hdrs, ['OFF FORM', 'FORMATION', 'FORM']);
+      const iShift = findCol(hdrs, ['OFF FORM(B)', 'OFF FORM (B)', 'SHIFT']);
+      const iMotion = findCol(hdrs, ['MOTION', 'MOT']);
+      const iOffPlay = findCol(hdrs, ['OFF PLAY', 'PLAY', 'PLAY NAME']);
+      const iType = findCol(hdrs, ['PLAY TYPE', 'TYPE']);
+      const iTypeD = findCol(hdrs, ['PLAY TYPE (D)', 'PLAY TYPE(D)']);
+      const iGain = findCol(hdrs, ['GN/LS', 'GAIN', 'GNLS']);
+      const iZone = findCol(hdrs, ['PASS ZONE', 'ZONE']);
+      const iTwoMin = findCol(hdrs, ['2MIN', '2 MIN', '2-MIN']);
+
+      let autoNo = 1;
+      for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+        const row = matrix[r] || [];
+        const getV = idx => (idx >= 0 && row[idx] !== undefined && row[idx] !== null) ? String(row[idx]).trim() : '';
+        const rawPlay = getV(iPlay);
+        const rawForm = getV(iForm);
+        const rawOffPlay = getV(iOffPlay);
+        const rawOdk = getV(iOdk).toUpperCase();
+        if (!rawPlay && !rawForm && !rawOffPlay) continue;
+
+        const playNum = rawPlay ? rawPlay.replace(/^#/, '') : String(autoNo);
+        autoNo++;
+        const rawYd = getV(iYd);
+        const yardLn = rawYd !== '' && !isNaN(Number(rawYd)) ? Number(rawYd) : null;
+        const rawDn = getV(iDn);
+        const dn = rawDn !== '' && !isNaN(Number(rawDn)) ? Number(rawDn) : null;
+        const rawDist = getV(iDist);
+        const dist = rawDist !== '' && !isNaN(Number(rawDist)) ? Number(rawDist) : null;
+        const rawGain = getV(iGain);
+        const gain = rawGain !== '' && !isNaN(Number(rawGain)) ? Number(rawGain) : 0;
+        const rawZone = getV(iZone);
+        const passZone = rawZone !== '' && !isNaN(Number(rawZone)) ? Number(rawZone) : null;
+        const rawType = getV(iType);
+        const rawTypeD = getV(iTypeD);
+        let playType = rawType;
+        if (!playType && rawTypeD) {
+          if (/pass/i.test(rawTypeD)) playType = 'Pass';
+          else if (/run/i.test(rawTypeD)) playType = 'Run';
+          else playType = rawTypeD;
+        }
+        const odk = rawOdk || 'O';
+
+        parsedPlays.push({
+          game: gameName,
+          opp_team: gameName,
+          play: playNum,
+          src: `${gameName} #${playNum}`,
+          odk,
+          dn,
+          dist,
+          yard_ln: yardLn,
+          hash: getV(iHash),
+          personnel: getV(iPer),
+          form: rawForm,
+          raw_form: rawForm,
+          motion: getV(iMotion),
+          shift: getV(iShift),
+          two_min: getV(iTwoMin),
+          off_play: rawOffPlay,
+          type: playType,
+          play_type_d: rawTypeD || playType,
+          pass_zone: passZone,
+          gain
+        });
+      }
+      if (parsedPlays.length > 0) break;
+    }
+
+    if (!parsedPlays.length) {
+      throw new Error('有効なプレー行が見つかりませんでした（Hudl形式の .xlsx / .csv を選択してください）');
+    }
+    return parsedPlays;
+  }
+
+  async function importExcelToSpecificGame(file, target) {
+    if (URL_LOCKED_HIST_ID) { showToast('スクリプト専用タブでは原本の操作はできません'); return; }
+    if (!fbDb || !cloudUser || !target || !target.wsId || !target.gameName) return;
+    const { wsId, wsName, gameName } = target;
+    const wsRef = fbDb.collection('workspaces').doc(wsId);
+    const statusEl = document.getElementById('cloudSyncStatus');
+    if (statusEl) statusEl.textContent = `「${gameName}」へExcel取込中...`;
+    try {
+      const allIncoming = await parseHudlExcelForSpecificGame(file, gameName);
+      const offOnly = allIncoming.filter(r => !r.odk || String(r.odk).toUpperCase() === 'O');
+      const rows = (offOnly.length ? offOnly : allIncoming)
+        .slice()
+        .sort((a, b) => (parseInt(a.play, 10) || 0) - (parseInt(b.play, 10) || 0));
+
+      const savedDocs = [];
+      const now = Date.now();
+      const by = getCloudUserName();
+
+      for (let i = 0; i < rows.length; i += 350) {
+        const batch = fbDb.batch();
+        rows.slice(i, i + 350).forEach((row, j) => {
+          const playNumStr = '#' + String(row.play || (i + j + 1)).replace(/^#*/, '');
+          const src = `${gameName} ${playNumStr}`;
+          const nk = normalizeDrawingKey(src);
+          const docId = makeDrawingDocId(src, 1);
+          const existing = (selectedWsId === wsId) ? wsDrawingsMap.get(docId) : null;
+          const freshTitle = buildExcelTitleLine(wsName, row);
+          const hStr = String(row.hash || '').trim().toUpperCase();
+          const excelHash = hStr.includes('L') ? 'L' : (hStr.includes('R') ? 'R' : 'M');
+          const autoFieldMode = inferFieldModeFromYardLn(row.yard_ln);
+
+          let cardObj;
+          if (existing && Array.isArray(existing.elements) && existing.elements.length > 0) {
+            // Preserve existing drawings/memos and only refresh Excel title/meta
+            cardObj = stripCardForCloud({
+              ...existing,
+              id: docId,
+              src,
+              game: gameName,
+              playNum: playNumStr,
+              pageIdx: Number(existing.pageIdx) || 1,
+              titleLine: freshTitle,
+              situation: (row.dn != null ? `${row.dn}-${row.dist ?? '?'}` : (existing.situation || '')),
+              offenseCall: String(row.off_play || existing.offenseCall || ''),
+              yardLine: Number(row.yard_ln) || existing.yardLine || 20
+            });
+          } else {
+            cardObj = stripCardForCloud({
+              id: docId,
+              src,
+              game: gameName,
+              playNum: playNumStr,
+              pageIdx: 1,
+              titleLine: freshTitle,
+              situation: (row.dn != null ? `${row.dn}-${row.dist ?? '?'}` : ''),
+              offenseCall: String(row.off_play || ''),
+              defenseCall: '',
+              memo: '',
+              hash: excelHash,
+              offenseDir: 'up',
+              fieldMode: autoFieldMode,
+              rzLayoutVer: autoFieldMode === 'redzone' ? 2 : undefined,
+              yardLine: Number(row.yard_ln) || 20,
+              theme: 'bw',
+              elements: buildPdfStarterElements()
+            });
+          }
+          const payload = {
+            ...cardObj,
+            normKey: nk,
+            _updatedAt: now,
+            _updatedBy: by,
+            _clientId: CLIENT_ID
+          };
+          batch.set(wsRef.collection('drawings').doc(docId), payload);
+          savedDocs.push(payload);
+        });
+        await batch.commit();
+      }
+
+      if (selectedWsId === wsId) {
+        savedDocs.forEach(d => wsDrawingsMap.set(d.id, d));
+      }
+      if (activeWsId === wsId && activeGameName === gameName) {
+        applyRemoteDrawingsToActiveGame();
+      }
+      renderCloudModalState();
+      showToast(`「${gameName}」に ${rows.length} プレーのカード枠をインポートしました（Draw専用）`);
+    } catch (err) {
+      renderCloudModalState();
+      alert(`「${gameName}」へのExcel取込エラー: ${err.message}`);
+    }
+  }
 
   async function importFbdToSpecificGame(file, target) {
     if (URL_LOCKED_HIST_ID) { showToast('スクリプト専用タブでは原本の操作はできません'); return; }
@@ -12657,6 +12879,15 @@
         const target = pendingSingleFbdTarget;
         pendingSingleFbdTarget = null;
         await importFbdToSpecificGame(file, target);
+      }
+      e.target.value = '';
+    });
+    document.getElementById('fileCloudSingleGameExcel')?.addEventListener('change', async e => {
+      const file = e.target.files && e.target.files[0];
+      if (file && pendingSingleExcelTarget) {
+        const target = pendingSingleExcelTarget;
+        pendingSingleExcelTarget = null;
+        await importExcelToSpecificGame(file, target);
       }
       e.target.value = '';
     });
