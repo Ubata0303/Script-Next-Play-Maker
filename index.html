@@ -2949,22 +2949,22 @@ function normalizePlayRecord(p, idx, forceOriginal = false) {
 }
 
 function getAllScriptPlays() {
-  if (!IMPORT_ORIGINAL_DATA.length) return [...RAW_DATA, ...PRACTICE_ONLY_DATA];
-  if (!PRACTICE_ONLY_DATA.length) return [...RAW_DATA, ...IMPORT_ORIGINAL_DATA];
-  const seenOrig = new Set();
+  if (!IMPORT_ORIGINAL_DATA.length && !PRACTICE_ONLY_DATA.length) return [...RAW_DATA];
   const keyOf = p => {
     const raw = p.src || `${p.game || ""} #${p.play || ""}`;
     return typeof normalizeDrawingKey === "function" ? normalizeDrawingKey(raw) : raw.toLowerCase().trim();
   };
-  const dedupedOrig = [];
+  const seen = new Set(RAW_DATA.map(keyOf));
+  const extras = [];
   PRACTICE_ONLY_DATA.forEach(p => {
-    seenOrig.add(keyOf(p));
-    dedupedOrig.push(p);
+    const k = keyOf(p);
+    if (!seen.has(k)) { seen.add(k); extras.push(p); }
   });
   IMPORT_ORIGINAL_DATA.forEach(p => {
-    if (!seenOrig.has(keyOf(p))) dedupedOrig.push(p);
+    const k = keyOf(p);
+    if (!seen.has(k)) { seen.add(k); extras.push(p); }
   });
-  return [...RAW_DATA, ...dedupedOrig];
+  return [...RAW_DATA, ...extras];
 }
 
 const FILTER_STATE = {
