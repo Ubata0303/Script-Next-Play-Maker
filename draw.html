@@ -11475,10 +11475,42 @@
     });
   }
 
+  function getEffectiveDrawingSrc(card, fallbackGame = '') {
+    if (!card) return '';
+    const titleNumM = String(card.titleLine || '').match(/#\s*(\d+)/);
+    const effectivePlayNum = titleNumM ? `#${titleNumM[1]}` : (card.playNum || '');
+    const effectiveGame = card.game || fallbackGame || (card.src ? String(card.src).replace(/\s*#\s*\d+.*$/, '').trim() : '');
+    if (effectiveGame && effectivePlayNum) return `${effectiveGame} ${effectivePlayNum}`;
+    return card.src || card.normKey || '';
+  }
+
+  function getCardPageOrder(card) {
+    if (card && Array.isArray(card.elements)) {
+      const badge = card.elements.find(el => el && el.type === 'text' && el.isPageBadge && /^\s*(\d+)\s*\/\s*(\d+)\s*$/.test(String(el.text || '')));
+      if (badge) {
+        const m = String(badge.text).match(/(\d+)\s*\/\s*(\d+)/);
+        if (m) return Number(m[1]) || 1;
+      }
+      const topLeftBadge = card.elements.find(el =>
+        el && el.type === 'text' &&
+        typeof el.x === 'number' && typeof el.y === 'number' &&
+        el.x < 350 && el.y < 220 &&
+        /^\s*(\d+)\s*\/\s*(\d+)\s*$/.test(String(el.text || ''))
+      );
+      if (topLeftBadge) {
+        const m = String(topLeftBadge.text).match(/(\d+)\s*\/\s*(\d+)/);
+        if (m) return Number(m[1]) || 1;
+      }
+    }
+    const titlePageM = String((card && card.titleLine) || '').match(/\((\d+)\s*\/\s*(\d+)\)\s*$/);
+    if (titlePageM) return Number(titlePageM[1]) || 1;
+    return Number(card && card.pageIdx) || 1;
+  }
+
   function buildCardsForWorkspaceGame(wsName, gameName) {
     const cards = [];
 
-    // 0. Group all saved drawings for this game by normalized src key (supporting 1/2, 2/2 multi-page!)
+    // 0. Group all saved drawings for this game by effective key (titleLine #number first, supporting 1/2, 2/2 multi-page!)
     const gameDrawings = [];
     const drawingsByNorm = new Map();
     wsDrawingsMap.forEach((d, docId) => {
@@ -11487,14 +11519,14 @@
       if (dg !== gameName) return;
       const item = { ...d, id: docId };
       gameDrawings.push(item);
-      const nk = normalizeDrawingKey(item.src || `${gameName} ${item.playNum || ''}`);
+      const nk = normalizeDrawingKey(getEffectiveDrawingSrc(item, gameName));
       if (nk) {
         if (!drawingsByNorm.has(nk)) drawingsByNorm.set(nk, []);
         drawingsByNorm.get(nk).push(item);
       }
     });
     drawingsByNorm.forEach(arr => {
-      arr.sort((a, b) => (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1) || String(a.id).localeCompare(String(b.id)));
+      arr.sort((a, b) => getCardPageOrder(a) - getCardPageOrder(b) || (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1) || String(a.id).localeCompare(String(b.id)));
     });
 
     const hasSavedDrawings = gameDrawings.length > 0;
@@ -11521,7 +11553,7 @@
         savedList.forEach((saved, sIdx) => {
           usedDocIds.add(saved.id);
           const totalPages = savedList.length;
-          const pIdx = Number(saved.pageIdx) || (sIdx + 1);
+          const pIdx = sIdx + 1;
           const pageSuffix = totalPages > 1 ? ` (${pIdx}/${totalPages})` : '';
           const resolvedMode = resolveSavedFieldMode(saved, row);
           cards.push({
@@ -11577,9 +11609,11 @@
     // 2. Extra drawings in this game not present in Excel (e.g. standalone / FBD-imported plays)
     const extraDrawings = gameDrawings.filter(d => !usedDocIds.has(d.id));
     extraDrawings.sort((a, b) => {
-      const na = parseInt(String(a.playNum || '').replace(/\D/g, ''), 10) || 0;
-      const nb = parseInt(String(b.playNum || '').replace(/\D/g, ''), 10) || 0;
-      return na - nb || (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1) || String(a.src || '').localeCompare(String(b.src || ''));
+      const ma = String(a.titleLine || a.playNum || '').match(/#\s*(\d+)/);
+      const mb = String(b.titleLine || b.playNum || '').match(/#\s*(\d+)/);
+      const na = ma ? parseInt(ma[1], 10) : (parseInt(String(a.playNum || '').replace(/\D/g, ''), 10) || 0);
+      const nb = mb ? parseInt(mb[1], 10) : (parseInt(String(b.playNum || '').replace(/\D/g, ''), 10) || 0);
+      return na - nb || getCardPageOrder(a) - getCardPageOrder(b) || (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1) || String(a.src || '').localeCompare(String(b.src || ''));
     });
     extraDrawings.forEach((d, idx) => {
       cards.push({
@@ -11625,19 +11659,19 @@
     const rows = (histEntry && Array.isArray(histEntry.rows)) ? histEntry.rows : [];
     if (!rows.length) return [];
 
-    // 1. Group ALL workspace drawings across all games by normalized src key
+    // 1. Group ALL workspace drawings across all games by effective key (titleLine #number first)
     const drawingsByNorm = new Map();
     wsDrawingsMap.forEach((d, docId) => {
       if (!d || !Array.isArray(d.elements)) return;
       const item = { ...d, id: docId };
-      const nk = normalizeDrawingKey(item.src || `${item.game || ''} ${item.playNum || ''}`);
+      const nk = normalizeDrawingKey(getEffectiveDrawingSrc(item));
       if (nk) {
         if (!drawingsByNorm.has(nk)) drawingsByNorm.set(nk, []);
         drawingsByNorm.get(nk).push(item);
       }
     });
     drawingsByNorm.forEach(arr => {
-      arr.sort((a, b) => (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1) || String(a.id).localeCompare(String(b.id)));
+      arr.sort((a, b) => getCardPageOrder(a) - getCardPageOrder(b) || (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1) || String(a.id).localeCompare(String(b.id)));
     });
 
     // 2. Index Excel plays across all games by normalized src key
@@ -11679,7 +11713,7 @@
         const masterIdSet = new Set(savedList.map(s => s.id));
         Object.entries(activeHistoryCustomDrawings).forEach(([cid, cObj]) => {
           if (!cObj || masterIdSet.has(cid)) return;
-          if (normalizeDrawingKey(cObj.src || '') === nk) {
+          if (normalizeDrawingKey(getEffectiveDrawingSrc(cObj, gameName)) === nk) {
             extraCustomList.push({ ...cObj, id: cid, _onlyInCustom: true });
           }
         });
@@ -11704,10 +11738,10 @@
             _onlyInCustom: false
           });
         }
-        combinedList.sort((a, b) => (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1) || String(a.id).localeCompare(String(b.id)));
+        combinedList.sort((a, b) => getCardPageOrder(a) - getCardPageOrder(b) || (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1) || String(a.id).localeCompare(String(b.id)));
         const totalPages = combinedList.length;
         combinedList.forEach((saved, sIdx) => {
-          const pIdx = Number(saved.pageIdx) || (sIdx + 1);
+          const pIdx = sIdx + 1;
           const pageSuffixTitle = totalPages > 1 ? ` (${pIdx}/${totalPages})` : '';
           const pageSuffixDeck = totalPages > 1 ? ` ${pIdx}/${totalPages}` : '';
           const customOverride = saved._onlyInCustom ? saved : (activeHistoryCustomDrawings && activeHistoryCustomDrawings[saved.id]);
@@ -12594,16 +12628,16 @@
           }
         });
       }
-      // Collect all drawings for this game & deduplicate multi-page (1/2, 2/2) by normKey
+      // Collect all drawings for this game & deduplicate multi-page (1/2, 2/2) by effective key (titleLine #number first)
       const byNorm = new Map();
       wsDrawingsMap.forEach((d, docId) => {
         if (!d || !Array.isArray(d.elements)) return;
         const dg = d.game || (d.src ? String(d.src).replace(/\s*#\s*\d+.*$/, '').trim() : '');
         if (dg !== gameName) return;
         const item = { ...d, id: docId };
-        const nk = normalizeDrawingKey(item.src || `${gameName} ${item.playNum || ''}`) || docId;
+        const nk = normalizeDrawingKey(getEffectiveDrawingSrc(item, gameName)) || docId;
         const prev = byNorm.get(nk);
-        if (!prev || (Number(item.pageIdx) || 1) < (Number(prev.pageIdx) || 1)) {
+        if (!prev || getCardPageOrder(item) < getCardPageOrder(prev)) {
           byNorm.set(nk, item);
         }
       });

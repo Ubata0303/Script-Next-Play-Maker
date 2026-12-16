@@ -9243,6 +9243,39 @@ function resetDrawingStore() {
   if (typeof refreshPracticePdfLinks === "function") refreshPracticePdfLinks();
 }
 
+function getCardPageOrder(card) {
+  if (card && Array.isArray(card.elements)) {
+    const badge = card.elements.find(el => el && el.type === "text" && el.isPageBadge && /^\s*(\d+)\s*\/\s*(\d+)\s*$/.test(String(el.text || "")));
+    if (badge) {
+      const m = String(badge.text).match(/(\d+)\s*\/\s*(\d+)/);
+      if (m) return Number(m[1]) || 1;
+    }
+    const topLeftBadge = card.elements.find(el =>
+      el && el.type === "text" &&
+      typeof el.x === "number" && typeof el.y === "number" &&
+      el.x < 350 && el.y < 220 &&
+      /^\s*(\d+)\s*\/\s*(\d+)\s*$/.test(String(el.text || ""))
+    );
+    if (topLeftBadge) {
+      const m = String(topLeftBadge.text).match(/(\d+)\s*\/\s*(\d+)/);
+      if (m) return Number(m[1]) || 1;
+    }
+  }
+  const titlePageM = String((card && card.titleLine) || "").match(/\((\d+)\s*\/\s*(\d+)\)\s*$/);
+  if (titlePageM) return Number(titlePageM[1]) || 1;
+  return Number(card && card.pageIdx) || 1;
+}
+
+function getEffectiveCardKey(card) {
+  if (!card) return "";
+  const titleNumM = String(card.titleLine || "").match(/#\s*(\d+)/);
+  const effectivePlayNum = titleNumM ? `#${titleNumM[1]}` : (card.playNum || "");
+  const effectiveGame = card.game || (card.src ? String(card.src).replace(/\s*#\s*\d+.*$/, "").trim() : "");
+  return (effectiveGame && effectivePlayNum)
+    ? `${effectiveGame} ${effectivePlayNum}`
+    : (card.src || card.normKey || "");
+}
+
 function setDrawingStoreList(list) {
   DRAWING_STORE.list = Array.isArray(list) ? list : [];
   const map = {};
@@ -9254,11 +9287,7 @@ function setDrawingStoreList(list) {
   };
   DRAWING_STORE.list.forEach(card => {
     if (!card || !Array.isArray(card.elements)) return;
-    const titleNumM = String(card.titleLine || "").match(/#\s*(\d+)/);
-    const effectivePlayNum = titleNumM ? `#${titleNumM[1]}` : (card.playNum || "");
-    const primaryKey = (card.game && effectivePlayNum)
-      ? `${card.game} ${effectivePlayNum}`
-      : (card.src || card.normKey || "");
+    const primaryKey = getEffectiveCardKey(card);
     if (primaryKey) {
       addKey(primaryKey, card);
       const m = String(primaryKey).match(/(\d{6}\s+vs\s+[^/#]+?)\s*#\s*(\d+)/i);
@@ -9266,7 +9295,7 @@ function setDrawingStoreList(list) {
     }
   });
   Object.values(map).forEach(arr => {
-    arr.sort((a, b) => (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1) || String(a.id).localeCompare(String(b.id)));
+    arr.sort((a, b) => getCardPageOrder(a) - getCardPageOrder(b) || (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1) || String(a.id).localeCompare(String(b.id)));
   });
   DRAWING_STORE.byKey = map;
   if (typeof refreshPracticePdfLinks === "function") refreshPracticePdfLinks();
@@ -9349,16 +9378,16 @@ function matchDrawingCardsForHistory(srcText, historyEntry) {
     const merged = masterCards.map(mc => overrides[mc.id] ? { ...overrides[mc.id], id: mc.id } : mc);
     Object.entries(overrides).forEach(([k, c]) => {
       if (!c || masterIds.has(k)) return;
-      if (normalizeDrawingKey(c.src || c.titleLine || "") === normTarget) {
+      if (normalizeDrawingKey(getEffectiveCardKey(c) || c.src || c.titleLine || "") === normTarget) {
         merged.push({ ...c, id: c.id || k });
       }
     });
-    return merged.sort((a, b) => (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1));
+    return merged.sort((a, b) => getCardPageOrder(a) - getCardPageOrder(b) || (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1));
   }
   const matched = Object.entries(overrides)
-    .filter(([, c]) => c && normalizeDrawingKey(c.src || c.titleLine || "") === normTarget)
+    .filter(([, c]) => c && normalizeDrawingKey(getEffectiveCardKey(c) || c.src || c.titleLine || "") === normTarget)
     .map(([k, c]) => ({ ...c, id: c.id || k }));
-  return matched.sort((a, b) => (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1));
+  return matched.sort((a, b) => getCardPageOrder(a) - getCardPageOrder(b) || (Number(a.pageIdx) || 1) - (Number(b.pageIdx) || 1));
 }
 
 function buildDrawEditUrl(srcText, card, histId = "") {
