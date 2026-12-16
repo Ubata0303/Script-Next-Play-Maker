@@ -6704,13 +6704,31 @@
               });
               card.pageIdx = maxP + 1;
               card.id = makeDrawingDocId(newSrc, card.pageIdx);
-              if (oldDocId && oldDocId !== card.id && activeWsId && fbDb && cloudUser) {
-                fbDb.collection('workspaces').doc(activeWsId).collection('drawings').doc(oldDocId).delete().catch(() => {});
-                wsDrawingsMap.delete(oldDocId);
-                lastSyncedCardJson.delete(oldDocId);
-              }
               if (oldSrc) refreshSiblingPageSuffixes(oldSrc);
               refreshSiblingPageSuffixes(newSrc);
+              const renamedPayload = {
+                ...stripCardForCloud(card),
+                src: card.src,
+                normKey: normalizeDrawingKey(card.src),
+                game: gName,
+                _updatedAt: Date.now(),
+                _updatedBy: getCloudUserName(),
+                _clientId: CLIENT_ID
+              };
+              wsDrawingsMap.set(card.id, { id: card.id, ...renamedPayload });
+              if (oldDocId && oldDocId !== card.id) {
+                wsDrawingsMap.delete(oldDocId);
+                lastSyncedCardJson.delete(oldDocId);
+                if (activeWsId && fbDb && cloudUser) {
+                  locallyDeletedDocIds.add(oldDocId);
+                  const batch = fbDb.batch();
+                  const colRef = fbDb.collection('workspaces').doc(activeWsId).collection('drawings');
+                  batch.set(colRef.doc(card.id), renamedPayload);
+                  batch.delete(colRef.doc(oldDocId));
+                  batch.commit().catch(err => console.warn('Rename sync error:', err));
+                  lastSyncedCardJson.set(card.id, JSON.stringify(stripCardForCloud(card)));
+                }
+              }
             }
           }
         }
@@ -7917,6 +7935,7 @@
     selectedIds.clear();
     if (deletedSrc) refreshSiblingPageSuffixes(deletedSrc);
     if (activeWsId && fbDb && cloudUser && !activeHistoryId && !URL_LOCKED_HIST_ID && target && target.id) {
+      locallyDeletedDocIds.add(target.id);
       wsDrawingsMap.delete(target.id);
       lastSyncedCardJson.delete(target.id);
       fbDb.collection('workspaces').doc(activeWsId).collection('drawings').doc(target.id).delete().catch(err => {
@@ -11096,6 +11115,7 @@
   }
 
   // Fast in-memory + IndexedDB cache per workspace so switching schools or reopening is instant!
+  const locallyDeletedDocIds = new Set();
   const wsMemoryCache = new Map(); // wsId -> { updatedAt, excelPlays, drawings: Map }
 
   function saveDrawExcelIdb(wsId, updatedAt, excelPlays) {
@@ -11249,7 +11269,9 @@
             const d = chg.doc.data() || {};
             if (chg.type === 'removed') {
               wsDrawingsMap.delete(chg.doc.id);
-              if (!chg.doc.metadata.hasPendingWrites) {
+              if (locallyDeletedDocIds.has(chg.doc.id)) {
+                if (!chg.doc.metadata.hasPendingWrites) locallyDeletedDocIds.delete(chg.doc.id);
+              } else if (!chg.doc.metadata.hasPendingWrites) {
                 hasRemoteChange = true;
                 remoteChangedIds.add(chg.doc.id);
               }
@@ -11971,14 +11993,19 @@
     const curCard = getCard();
     const prevCardId = curCard ? curCard.id : null;
 
-    // Preserve any local cards that have unsynced edits (or the card currently being actively drawn/dragged)
+    // Preserve any local cards that have unsynced edits, are brand-new unsynced cards, or are actively being drawn/dragged
     const dirtyLocalMap = new Map();
+    const unsyncedNewCards = [];
     state.cards.forEach(c => {
       const json = JSON.stringify(stripCardForCloud(c));
+      const isNewUnsynced = !c._isPlaceholder && !lastSyncedCardJson.has(c.id);
       const isDirty = lastSyncedCardJson.has(c.id) && lastSyncedCardJson.get(c.id) !== json;
       const isActivelyEditing = (c.id === prevCardId) && (!!dragState || !!lineDraft);
-      if (isDirty || isActivelyEditing) {
+      if (isDirty || isActivelyEditing || isNewUnsynced) {
         dirtyLocalMap.set(c.id, c);
+      }
+      if (isNewUnsynced) {
+        unsyncedNewCards.push(c);
       }
     });
 
@@ -11986,6 +12013,15 @@
       if (dirtyLocalMap.has(c.id)) return dirtyLocalMap.get(c.id);
       return c;
     });
+    if (unsyncedNewCards.length) {
+      const rebuiltIds = new Set(rebuilt.map(c => c.id));
+      unsyncedNewCards.forEach(c => {
+        if (!rebuiltIds.has(c.id)) {
+          rebuilt.push(c);
+          rebuiltIds.add(c.id);
+        }
+      });
+    }
     isApplyingRemote = true;
     state.cards = rebuilt;
     const nextIdx = prevCardId ? rebuilt.findIndex(c => c.id === prevCardId) : 0;
@@ -12974,7 +13010,10 @@
       });
       for (let i = 0; i < targets.length; i += 350) {
         const batch = fbDb.batch();
-        targets.slice(i, i + 350).forEach(id => batch.delete(wsRef.collection('drawings').doc(id)));
+        targets.slice(i, i + 350).forEach(id => {
+          locallyDeletedDocIds.add(id);
+          batch.delete(wsRef.collection('drawings').doc(id));
+        });
         await batch.commit();
       }
       // Also clean up practice-only Excel rows for this game if present (never touches main Excel!)

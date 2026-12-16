@@ -3976,10 +3976,6 @@ function formatPracticeBallOn(yardLn, dist) {
 
 function buildExcelPasteTsv(rows) {
   const clean = v => String(v ?? "").replace(/[\t\r\n]+/g, " ").trim();
-  const forceText = v => {
-    const s = clean(v);
-    return s === "" ? "" : "\u200B" + s;
-  };
   return rows.map(r => {
     const ball = r.ballOn != null ? String(r.ballOn) : "";
     let dwn = r.dwn != null ? String(r.dwn) : (r.dn != null ? String(r.dn) : "");
@@ -3994,7 +3990,7 @@ function buildExcelPasteTsv(rows) {
     const hash = r.hash || "";
     const per = r.personnel || "";
     const form = r.formatted || r.form || "";
-    return [forceText(ball), forceText(dwn), forceText(dist), forceText(hash), "", forceText(per), forceText(form)].join("\t");
+    return [clean(ball), clean(dwn), clean(dist), clean(hash), "", clean(per), clean(form)].join("\t");
   }).join("\n");
 }
 
@@ -4216,11 +4212,11 @@ function downloadScriptXlsx() {
   if (!LAST_SCRIPT) return;
   if (typeof XLSX === "undefined") { alert("Excelライブラリが読み込まれていません。"); return; }
   const head = ["#", "Situation", "Ball", "Hash", "Personnel", "Formation", "Motion", "Play", "Type", "Src", "出力表記", "コーチメモ"];
-  const forceText = v => (v === "" || v === undefined || v === null) ? "" : "\u200B" + String(v);
+  const cleanText = v => (v === "" || v === undefined || v === null) ? "" : String(v).trim();
   const body = LAST_SCRIPT.rows.map(r => [
-    forceText(r.no), forceText(r.situation), forceText(r.yard), forceText(r.hash),
-    forceText(r.personnel), forceText(r.formation), forceText(r.motion),
-    forceText(r.play), forceText(r.type), forceText(r.src), forceText(r.formatted), ""
+    cleanText(r.no), cleanText(r.situation), cleanText(r.yard), cleanText(r.hash),
+    cleanText(r.personnel), cleanText(r.formation), cleanText(r.motion),
+    cleanText(r.play), cleanText(r.type), cleanText(r.src), cleanText(r.formatted), ""
   ]);
   const ws = XLSX.utils.aoa_to_sheet([head, ...body]);
   const range = XLSX.utils.decode_range(ws["!ref"]);
@@ -9177,16 +9173,16 @@ window.wtBlockDownloadXLSX = function() {
     return;
   }
 
-  const forceText = v => (v === "" || v === undefined || v === null) ? "" : "\u200B" + String(v);
+  const cleanText = v => (v === "" || v === undefined || v === null) ? "" : String(v).trim();
   const data = rows.map((row, index) => [
-    forceText(index + 1),
-    forceText(row.ballOn),
-    forceText(row.dwn),
-    forceText(row.dist),
-    forceText(row.hash),
+    cleanText(index + 1),
+    cleanText(row.ballOn),
+    cleanText(row.dwn),
+    cleanText(row.dist),
+    cleanText(row.hash),
     "",
-    forceText(row.personnel),
-    forceText(row.form)
+    cleanText(row.personnel),
+    cleanText(row.form)
   ]);
   const ws = XLSX.utils.aoa_to_sheet(data);
 
