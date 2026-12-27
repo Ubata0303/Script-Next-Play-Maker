@@ -2304,6 +2304,7 @@
       <span style="font-size:13px;">🏈</span>
       <select id="wsSelect" class="ws-nav-select"></select>
       <button type="button" id="btnWsAdd" class="ws-nav-icon-btn" title="新しい対戦校を追加">＋</button>
+      <button type="button" id="btnWsRename" class="ws-nav-icon-btn" title="現在の対戦校名を変更">✏️</button>
       <button type="button" id="btnWsDel" class="ws-nav-icon-btn del" title="現在の対戦校を削除">🗑</button>
     </div>
     <span id="fbSyncBadge" class="fb-sync-badge syncing">⏳ 接続中...</span>
@@ -8075,6 +8076,34 @@ async function createNewWorkspace() {
   }
 }
 
+async function renameCurrentWorkspace() {
+  if (!isCloudActive()) return;
+  const cur = CLOUD_STATE.workspaces.find(w => w.id === CLOUD_STATE.wsId);
+  if (!cur) return;
+  const curName = cur.name || cur.id;
+  const next = prompt("対戦校（ワークスペース）の新しい名前を入力してください:", curName);
+  if (next === null) return;
+  const trimmed = next.trim();
+  if (!trimmed || trimmed === curName) return;
+  const now = Date.now();
+  beginCloudSync("⏳ 名前変更中...");
+  try {
+    await CLOUD_STATE.db.collection("workspaces").doc(cur.id).set({
+      name: trimmed,
+      updatedAt: now
+    }, { merge: true });
+    cur.name = trimmed;
+    cur.updatedAt = now;
+    renderWorkspaceSelector();
+    applySchoolNameFromWorkspace(trimmed);
+    endCloudSync(false);
+  } catch (err) {
+    console.error("Workspace rename error:", err);
+    endCloudSync(true);
+    alert("対戦校名の変更に失敗しました: " + (err.message || err));
+  }
+}
+
 async function deleteCurrentWorkspace() {
   if (!isCloudActive()) return;
   const cur = CLOUD_STATE.workspaces.find(w => w.id === CLOUD_STATE.wsId);
@@ -8131,6 +8160,7 @@ function initFirebaseCloud() {
   const authBtn = document.getElementById("fbAuthBtn");
   const wsSelect = document.getElementById("wsSelect");
   const btnWsAdd = document.getElementById("btnWsAdd");
+  const btnWsRename = document.getElementById("btnWsRename");
   const btnWsDel = document.getElementById("btnWsDel");
 
   if (wsSelect) {
@@ -8141,6 +8171,7 @@ function initFirebaseCloud() {
     });
   }
   if (btnWsAdd) btnWsAdd.addEventListener("click", createNewWorkspace);
+  if (btnWsRename) btnWsRename.addEventListener("click", renameCurrentWorkspace);
   if (btnWsDel) btnWsDel.addEventListener("click", deleteCurrentWorkspace);
   const usageBadge = document.getElementById("fbUsageBadge");
   if (usageBadge) usageBadge.addEventListener("click", showCloudUsageDetail);
@@ -10009,8 +10040,9 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
   });
 
   // 6. Texts
+  const isPageBadgeEl = el => !!(el && (el.isPageBadge === true || (/^\s*\d+\s*\/\s*\d+\s*$/.test(String(el.text || "")) && Number(el.size) >= 40)));
   elements.filter(e => e.type === "text").forEach(el => {
-    const sz = el.size || 19;
+    const sz = isPageBadgeEl(el) ? (Number(el.size) || 50) : ((el.sizeManuallySet && el.size) ? Number(el.size) : 20);
     const isStart = el.align === "start";
     const lines = String(el.text || "").split("\n");
     const lineH = sz * 1.18;
@@ -10086,7 +10118,7 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
       const clean = String(raw).replace(/^\n+|\n+$/g, "");
       if (!clean.trim()) return;
       const col = (nb && nb.color) || "#111827";
-      const sz = (nb && nb.size) ? Number(nb.size) : 18;
+      const sz = (nb && typeof nb === "object" && nb.sizeManuallySet && nb.size) ? Number(nb.size) : 20;
       const bold = !(nb && nb.bold === false);
       const lines = wrapNoteLines(clean, FIELD_W / 2 - 24, sz, bold);
       const lineH = sz * 1.18;

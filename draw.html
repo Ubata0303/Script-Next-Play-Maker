@@ -2488,7 +2488,7 @@
   <button type="button" class="inline-tb-swatch" data-itb-color="#ffffff" style="background:#ffffff;" title="白"></button>
   <span class="inline-tb-sep"></span>
   <button type="button" class="inline-tb-btn" id="itbSizeDown" title="文字を小さく">A-</button>
-  <span class="inline-tb-size-label" id="itbSizeVal">18</span>
+  <span class="inline-tb-size-label" id="itbSizeVal">20</span>
   <button type="button" class="inline-tb-btn" id="itbSizeUp" title="文字を大きく">A+</button>
   <button type="button" class="inline-tb-btn" id="itbBold" title="太字切替">B</button>
   <span class="inline-tb-sep"></span>
@@ -3056,8 +3056,8 @@
     const D = (x, dy, label) => ({
       id: uid(), type: 'player', side: 'def', x: clampX(x), y: losY + dy * s, shape: 'text', label, color: '#1e293b', size: 21
     });
-    const T = (x, dy, text, size = 16) => ({
-      id: uid(), type: 'text', side: 'def', x: clampX(x), y: losY + dy * s, text, color: '#1e293b', size, bold: true
+    const T = (x, dy, text, size = 20) => ({
+      id: uid(), type: 'text', side: 'def', x: clampX(x), y: losY + dy * s, text, color: '#1e293b', size: 20, bold: true
     });
     const L = (x1, dy1, x2, dy2, style = 'solid', end = 'arrow') => ({
       id: uid(), type: 'line', side: 'def',
@@ -4539,13 +4539,24 @@
         return out;
       };
 
+      const isPageBadgeTextEl = el => !!(el && (el.isPageBadge === true || (/^\s*\d+\s*\/\s*\d+\s*$/.test(String(el.text || '')) && Number(el.size) >= 40)));
+      const getUnifiedTextSize = el => {
+        if (isPageBadgeTextEl(el)) return Number(el.size) || 50;
+        if (el && el.sizeManuallySet && el.size) return Number(el.size);
+        return 20;
+      };
+      const getUnifiedNoteSize = nb => {
+        if (nb && typeof nb === 'object' && nb.sizeManuallySet && nb.size) return Number(nb.size);
+        return 20;
+      };
+
       const drawNoteContent = (side, nb, tx, ty) => {
         const rawText = (nb && typeof nb === 'object') ? (nb.text || '') : (typeof nb === 'string' ? nb : '');
         const cleanText = String(rawText).replace(/^\n+|\n+$/g, '');
         if (cleanText.trim()) {
           let col = forceBw ? '#000000' : ((nb && nb.color) || '#111827');
           if (isTurfBg && (col === '#111827' || col === '#1e293b')) col = '#ffffff';
-          const sz = (nb && nb.size) ? Number(nb.size) : 18;
+          const sz = getUnifiedNoteSize(nb);
           const bold = !(nb && nb.bold === false);
           const lines = wrapNoteBoxLines(cleanText, FIELD_W / 2 - 24, sz, bold);
           const lineH = sz * 1.18;
@@ -4626,7 +4637,7 @@
         const txt = svgEl('text', {
           x: el.x, y: el.y,
           fill: forceBw ? '#000000' : strokeCol,
-          'font-size': 18,
+          'font-size': 20,
           'font-weight': 800,
           'text-anchor': 'middle',
           'dominant-baseline': 'central'
@@ -4960,7 +4971,7 @@
       const isTurf = (!forceBw && card.theme === 'turf');
       let col = forceBw ? '#000000' : (el.color || '#1e293b');
       if (isTurf && (col === '#111827' || col === '#1e293b')) col = '#ffffff';
-      const sz = el.size || 18;
+      const sz = getUnifiedTextSize(el);
       const isStart = el.align === 'start';
       const lines = String(el.text || '').split('\n');
       const lineH = sz * 1.18;
@@ -5778,13 +5789,15 @@
       e.preventDefault();
       const side = noteBoxEl.getAttribute('data-note-box') === 'right' ? 'right' : 'left';
       const nb = side === 'left' ? card.noteBoxLeft : card.noteBoxRight;
-      const nbObj = (nb && typeof nb === 'object') ? nb : { text: typeof nb === 'string' ? nb : '', color: '#111827', size: 18, bold: true };
+      const nbObj = (nb && typeof nb === 'object') ? nb : { text: typeof nb === 'string' ? nb : '', color: '#111827', size: 20, bold: true };
+      const resolvedNoteSize = (nbObj.sizeManuallySet && nbObj.size) ? Number(nbObj.size) : 20;
       openInlineEditor({
         type: 'noteBox',
         side,
         text: nbObj.text || '',
         color: nbObj.color || '#111827',
-        size: nbObj.size || 18,
+        size: resolvedNoteSize,
+        sizeManuallySet: !!nbObj.sizeManuallySet,
         bold: nbObj.bold !== false
       }, e.clientX, e.clientY);
       return;
@@ -5874,7 +5887,7 @@
           y: clampY(pt.y),
           text: activePlacement.label,
           color: activePlacement.color || activeColor,
-          size: 18,
+          size: 20,
           bold: true
         };
       }
@@ -5905,7 +5918,7 @@
       pushUndo();
       const newEl = {
         id: uid(), type: 'text', x: clampX(pt.x), y: clampY(pt.y),
-        text: 'TEXT', color: activeColor, size: 18, bold: true
+        text: 'TEXT', color: activeColor, size: 20, bold: true
       };
       card.elements.push(newEl);
       selectedIds = new Set([newEl.id]);
@@ -6506,6 +6519,15 @@
     return { w: Math.max(28, Math.ceil(r.width) + 14), h: Math.max(Math.ceil(fontPx * 1.25), Math.ceil(r.height) + 6) };
   }
 
+  function getEffectiveInlineSize(target) {
+    if (!target) return 20;
+    if (target.type === 'text' && (target.isPageBadge === true || (/^\s*\d+\s*\/\s*\d+\s*$/.test(String(target.text || '')) && Number(target.size) >= 40))) {
+      return Number(target.size) || 50;
+    }
+    if (target.sizeManuallySet && target.size) return Number(target.size);
+    return 20;
+  }
+
   function syncInlineToolbarState() {
     if (!inlineTarget || (inlineTarget.type !== 'text' && inlineTarget.type !== 'noteBox')) {
       inlineToolbar.style.display = 'none';
@@ -6515,7 +6537,7 @@
     inlineToolbar.querySelectorAll('.inline-tb-swatch').forEach(btn => {
       btn.classList.toggle('active', (btn.dataset.itbColor || '').toLowerCase() === curCol);
     });
-    const sz = Math.round(inlineTarget.size || 18);
+    const sz = Math.round(getEffectiveInlineSize(inlineTarget));
     const sizeLbl = document.getElementById('itbSizeVal');
     if (sizeLbl) sizeLbl.textContent = sz;
     const boldBtn = document.getElementById('itbBold');
@@ -6526,7 +6548,7 @@
     if (!inlineTarget || !inlineAnchor || inlineAnchor.mode !== 'wysiwyg') return;
     const isTitle = inlineTarget.type === 'cardTitle';
     const isNoteBox = inlineTarget.type === 'noteBox';
-    const svgSz = isTitle ? 21.5 : (inlineTarget.size || 18);
+    const svgSz = isTitle ? 21.5 : getEffectiveInlineSize(inlineTarget);
     const fontPx = Math.max(10, svgSz * inlineAnchor.scale);
     const fontWeight = isTitle ? 800 : (inlineTarget.bold === false ? 600 : 800);
     const fontFamily = 'Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
@@ -6740,7 +6762,8 @@
         card[key] = {
           text: val,
           color: target.color || '#111827',
-          size: target.size || 18,
+          size: getEffectiveInlineSize(target),
+          sizeManuallySet: !!target.sizeManuallySet,
           bold: target.bold !== false
         };
       } else if (target.type === 'text') {
@@ -6805,8 +6828,9 @@
   document.getElementById('itbSizeDown')?.addEventListener('click', () => {
     if (!inlineTarget || (inlineTarget.type !== 'text' && inlineTarget.type !== 'noteBox')) return;
     pushUndo();
-    const cur = Math.round(inlineTarget.size || 18);
+    const cur = Math.round(getEffectiveInlineSize(inlineTarget));
     inlineTarget.size = clamp(Math.ceil(cur / 2) * 2 - 2, 10, 72);
+    inlineTarget.sizeManuallySet = true;
     positionInlineWysiwyg();
     syncInlineToolbarState();
     saveToStorage();
@@ -6814,8 +6838,9 @@
   document.getElementById('itbSizeUp')?.addEventListener('click', () => {
     if (!inlineTarget || (inlineTarget.type !== 'text' && inlineTarget.type !== 'noteBox')) return;
     pushUndo();
-    const cur = Math.round(inlineTarget.size || 18);
+    const cur = Math.round(getEffectiveInlineSize(inlineTarget));
     inlineTarget.size = clamp(Math.floor(cur / 2) * 2 + 2, 10, 72);
+    inlineTarget.sizeManuallySet = true;
     positionInlineWysiwyg();
     syncInlineToolbarState();
     saveToStorage();
@@ -7151,7 +7176,7 @@
         card.elements.push({
           id: uid(), type: 'text', side: 'def',
           x: clampX(p.x + 42), y: clampY(p.y + dy * 0.55),
-          text: lbl, color: activeColor, size: 17, bold: true
+          text: lbl, color: activeColor, size: 20, bold: true
         });
       } else if (actionKey === 'spy') {
         card.elements.push({
@@ -7164,7 +7189,7 @@
         card.elements.push({
           id: uid(), type: 'text', side: 'def',
           x: clampX(p.x), y: clampY(p.y + 28 * toDeep),
-          text: 'Spy', color: activeColor, size: 16, bold: true
+          text: 'Spy', color: activeColor, size: 20, bold: true
         });
       }
     });
@@ -8663,7 +8688,6 @@
         } else {
           const x = clampX(mapX(t.fx));
           const y = clampY(mapY(t.fy));
-          const exactSize = Number(((t.fontSizePt || 14) * 1.411).toFixed(1));
           elements.push({
             id: uid(),
             type: 'text',
@@ -8673,7 +8697,7 @@
             align: 'start',
             text: txt,
             color: parseFbdColor(t.colorCode, true),
-            size: clamp(Math.round(exactSize / 2) * 2, 10, 72),
+            size: 20,
             bold: true
           });
           if (t.fy < bBottom + 600 && txt.length > 3) memoParts.push(txt.replace(/\n+/g, ' '));
@@ -11371,13 +11395,22 @@
         const row = document.createElement('div');
         row.className = 'folder-item' + (ws.id === selectedWsId ? ' active' : '');
         const playCnt = (ws.excel && ws.excel.playCount) ? ws.excel.playCount : 0;
+        const canEditWs = !URL_LOCKED_HIST_ID;
         const canDel = !URL_LOCKED_HIST_ID && workspacesCache.length > 1;
         row.innerHTML = `
           <span class="folder-item-name" title="${escHtml(ws.name || ws.id)}">🏈 ${escHtml(ws.name || ws.id)}</span>
           ${playCnt ? `<span class="folder-item-cnt">${playCnt}</span>` : ''}
+          ${canEditWs ? `<button type="button" class="folder-rename-btn" title="この対戦校名を変更" style="border:none;background:transparent;color:#94a3b8;cursor:pointer;padding:2px 4px;font-size:11.5px;line-height:1;border-radius:4px;flex-shrink:0;">✏️</button>` : ''}
           ${canDel ? `<button type="button" class="folder-del-btn" title="この対戦校を削除" style="border:none;background:transparent;color:#94a3b8;cursor:pointer;padding:2px 4px;font-size:12px;line-height:1;border-radius:4px;flex-shrink:0;">🗑</button>` : ''}
         `;
         row.addEventListener('click', () => selectWorkspaceInModal(ws.id));
+        const renameBtn = row.querySelector('.folder-rename-btn');
+        if (renameBtn) {
+          renameBtn.addEventListener('click', ev => {
+            ev.stopPropagation();
+            renameCloudFolder(ws);
+          });
+        }
         const delBtn = row.querySelector('.folder-del-btn');
         if (delBtn) {
           delBtn.addEventListener('click', ev => {
@@ -12159,6 +12192,32 @@
     } catch (err) {
       console.warn('Cloud sync error:', err);
       showToast('⚠️ クラウド保存に失敗しました: ' + (err.message || '通信を確認してください'));
+    }
+  }
+
+  async function renameCloudFolder(ws) {
+    if (URL_LOCKED_HIST_ID) { showToast('スクリプト専用タブでは対戦校名を変更できません'); return; }
+    if (!fbDb || !cloudUser || !ws || !ws.id) return;
+    const curName = ws.name || ws.id;
+    const next = prompt('対戦校（ワークスペース）の新しい名前を入力してください:', curName);
+    if (next === null) return;
+    const trimmed = next.trim();
+    if (!trimmed || trimmed === curName) return;
+    try {
+      await fbDb.collection('workspaces').doc(ws.id).set({
+        name: trimmed,
+        updatedAt: Date.now()
+      }, { merge: true });
+      ws.name = trimmed;
+      if (activeWsId === ws.id) {
+        activeWsName = trimmed;
+        updateCloudButtonUI();
+      }
+      renderCloudModalState();
+      showToast(`対戦校名を「${trimmed}」に変更しました`);
+    } catch (err) {
+      console.error('renameCloudFolder error:', err);
+      alert('対戦校名の変更に失敗しました: ' + (err.message || err));
     }
   }
 
