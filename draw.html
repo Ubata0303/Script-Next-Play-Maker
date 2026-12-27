@@ -10932,11 +10932,13 @@
   }
 
   function getCloudUserName() {
-    const isSharedAcc = cloudUser && String(cloudUser.email || '').toLowerCase() === 'panthersaz1953@gmail.com';
-    if (!isSharedAcc && cloudUser && cloudUser.displayName && cloudUser.displayName.trim()) {
+    if (cloudDisplayName && cloudDisplayName.trim()) {
+      return cloudDisplayName.trim();
+    }
+    if (cloudUser && cloudUser.displayName && cloudUser.displayName.trim()) {
       return cloudUser.displayName.trim();
     }
-    return (cloudDisplayName && cloudDisplayName.trim()) || (cloudUser && cloudUser.email ? cloudUser.email.split('@')[0] : 'メンバー');
+    return (cloudUser && cloudUser.email ? cloudUser.email.split('@')[0] : 'メンバー');
   }
 
   function formatCloudTime(ts) {
@@ -13215,8 +13217,7 @@
           setTimeout(() => reject(new Error('通信がタイムアウトしました。ページを再読み込み（⌘R）してもう一度お試しください')), 15000)
         );
         const cred = await Promise.race([loginPromise, timeoutPromise]);
-        const isSharedAcc = String(email || '').toLowerCase() === 'panthersaz1953@gmail.com';
-        if (disp && !isSharedAcc && cred && cred.user && typeof cred.user.updateProfile === 'function' && cred.user.displayName !== disp) {
+        if (disp && cred && cred.user && typeof cred.user.updateProfile === 'function' && cred.user.displayName !== disp) {
           cred.user.updateProfile({ displayName: disp }).catch(() => {});
         }
         document.getElementById('inpCloudPassword').value = '';
@@ -13258,9 +13259,8 @@
       if (next && next.trim()) {
         cloudDisplayName = next.trim();
         localStorage.setItem(CLOUD_NAME_KEY, cloudDisplayName);
-        const isSharedAcc = cloudUser && String(cloudUser.email || '').toLowerCase() === 'panthersaz1953@gmail.com';
-        if (cloudUser && !isSharedAcc && typeof cloudUser.updateProfile === 'function') {
-          try { await cloudUser.updateProfile({ displayName: cloudDisplayName }); } catch {}
+        if (cloudUser && typeof cloudUser.updateProfile === 'function') {
+          cloudUser.updateProfile({ displayName: cloudDisplayName }).catch(() => {});
         }
         renderCloudModalState();
         updateCloudButtonUI();

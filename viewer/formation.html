@@ -1,16 +1,6 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-    <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-DV549S8BY1"></script>
-    <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-
-      gtag('config', 'G-DV549S8BY1');
-    </script>
-
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Formation Tendency</title>
@@ -19,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <!-- SheetJS for Excel processing -->
-    <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <!-- html2canvas for image generation -->
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <style>
@@ -688,6 +678,8 @@ document.addEventListener('DOMContentLoaded', () => {
             };
         }).sort((a, b) => b.total - a.total);
 
+        const escHtml = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
         formations.forEach(form => {
             const formPercentage = ((form.total / totalPlays) * 100).toFixed(1);
             
@@ -722,7 +714,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     playEntries.sort((a, b) => b[1] - a[1]);
                     
                     const formattedPlays = playEntries.map(([playName, count]) => {
-                        return `${playName} <span class="play-count">(${count})</span>`;
+                        return `${escHtml(playName)} <span class="play-count">(${count})</span>`;
                     });
                     
                     if (formattedPlays.length > 0) {
@@ -735,11 +727,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     let formPercentageClass = parseFloat(formPercentage) >= 70 ? 'highlight-red' : '';
                     tr.setAttribute('data-row-formation', form.name);
                     tr.classList.add('formation-start');
+                    const safeFormName = escHtml(form.name);
                     tr.innerHTML = `
                         <td rowspan="3" class="formation-cell">
-                            ${form.name}
+                            ${safeFormName}
                             <br>
-                            <button class="capture-btn" data-formation="${form.name}">📸 画像保存</button>
+                            <button class="capture-btn" data-formation="${safeFormName}">📸 画像保存</button>
                         </td>
                         <td rowspan="3" class="ratio-cell">
                             <span class="${formPercentageClass}">${formPercentage}%</span>

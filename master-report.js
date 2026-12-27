@@ -307,15 +307,21 @@
     MASTER_STATE.cachedBridgeSig = "";
   }
 
-  // Respond to iframe postMessage requests (works on both https:// and file://)
+  // Respond to iframe postMessage requests (same-origin on http(s), or child iframe on file://)
   window.addEventListener("message", ev => {
-    if (ev && ev.data && ev.data.type === "SCOUT_MASTER_REQ_DATA" && ev.source) {
-      try {
-        const payload = buildUnifiedPayload();
-        ev.source.postMessage({ type: "SCOUT_MASTER_DATA", payload }, "*");
-      } catch (e) {
-        console.warn("postMessage bridge error:", e);
-      }
+    if (!ev || !ev.data || ev.data.type !== "SCOUT_MASTER_REQ_DATA" || !ev.source) return;
+    const isFileProto = location.protocol === "file:";
+    if (isFileProto) {
+      const isChildFrame = Array.from(document.querySelectorAll("iframe")).some(f => f.contentWindow === ev.source);
+      if (!isChildFrame) return;
+    } else {
+      if (ev.origin !== location.origin) return;
+    }
+    try {
+      const payload = buildUnifiedPayload();
+      ev.source.postMessage({ type: "SCOUT_MASTER_DATA", payload }, isFileProto ? "*" : location.origin);
+    } catch (e) {
+      console.warn("postMessage bridge error:", e);
     }
   });
 

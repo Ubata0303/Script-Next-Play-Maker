@@ -9,7 +9,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
   <!-- SheetJS (deferred so it never blocks Firebase startup; CDN fallback on error) -->
-  <script defer src="xlsx.full.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js';document.head.appendChild(s);"></script>
+  <script defer src="xlsx.full.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js';document.head.appendChild(s);"></script>
   <!-- Optional Export/PDF CDNs (async so slow CDNs never block app startup or Firebase) -->
   <script async src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
   <script async src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
@@ -7021,14 +7021,13 @@ function isCloudActive() {
 
 function getCloudUserDisplayName(user) {
   if (!user) return "";
-  const email = String(user.email || "");
-  const isShared = email.toLowerCase() === "panthersaz1953@gmail.com";
   let localName = "";
   try { localName = (localStorage.getItem("scoutdraw_cloud_display_name") || "").trim(); } catch (_) {}
-  if (!isShared && user.displayName && user.displayName.trim()) {
+  if (localName) return localName;
+  if (user.displayName && user.displayName.trim()) {
     return user.displayName.trim();
   }
-  if (localName) return localName;
+  const email = String(user.email || "");
   return email ? email.split("@")[0] : "メンバー";
 }
 
@@ -8241,9 +8240,8 @@ function initFirebaseCloud() {
       const trimmed = next.trim();
       if (!trimmed) return;
       try { localStorage.setItem("scoutdraw_cloud_display_name", trimmed); } catch (_) {}
-      const isShared = String(user.email || "").toLowerCase() === "panthersaz1953@gmail.com";
-      if (!isShared && typeof user.updateProfile === "function") {
-        try { await user.updateProfile({ displayName: trimmed }); } catch (_) {}
+      if (typeof user.updateProfile === "function") {
+        user.updateProfile({ displayName: trimmed }).catch(() => {});
       }
       updateCloudUserBadge(user);
     });

@@ -316,8 +316,11 @@
             const timer = setTimeout(() => {
                 if (!done) { done = true; window.removeEventListener('message', onMsg); reject(new Error('親画面からのデータ待機がタイムアウトしました')); }
             }, 8000);
+            const isFileProto = location.protocol === 'file:';
             function onMsg(ev) {
-                if (ev && ev.data && ev.data.type === 'SCOUT_MASTER_DATA' && ev.data.payload) {
+                if (!ev || ev.source !== window.parent) return;
+                if (!isFileProto && ev.origin !== location.origin) return;
+                if (ev.data && ev.data.type === 'SCOUT_MASTER_DATA' && ev.data.payload) {
                     done = true;
                     clearTimeout(timer);
                     window.removeEventListener('message', onMsg);
@@ -325,7 +328,7 @@
                 }
             }
             window.addEventListener('message', onMsg);
-            try { window.parent.postMessage({ type: 'SCOUT_MASTER_REQ_DATA' }, '*'); } catch (_) {}
+            try { window.parent.postMessage({ type: 'SCOUT_MASTER_REQ_DATA' }, isFileProto ? '*' : location.origin); } catch (_) {}
         });
     }
 
