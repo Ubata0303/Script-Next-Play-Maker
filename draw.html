@@ -2727,6 +2727,7 @@
           </div>
           <div style="display:flex;gap:5px;flex-wrap:wrap;">
             <button class="btn sm" id="btnCloudMigrateNoteTexts" title="絵の下にある説明文字を左メモBoxへ一括移動（Shiftや数字単体は維持）">📝 下文字→左メモ 一括移動</button>
+            <button class="btn sm" id="btnCloudFormatLeftNotes" title="左メモBoxの不要な見出し行・OL:・先頭数字を削除し、大文字表記を先頭大文字へ一括整形">✨ 左メモ一括整形</button>
             <button class="btn sm" id="btnCloudFixBlueToGreen" title="過去に取り込んだアイコン・文字の青を緑へ一括修復">🎨 青→緑 一括修復</button>
             <button class="btn sm" id="btnCloudSyncTemplates" title="現在のテンプレート一覧をチーム全体へ同期">📤 テンプレ共有</button>
             <button class="btn sm" id="btnCloudChangeName">名前変更</button>
@@ -8347,6 +8348,60 @@
     return false;
   }
 
+  const FOOTBALL_UPPER_ACRONYMS = new Set([
+    'OL', 'QB', 'RB', 'TB', 'FB', 'HB', 'WR', 'TE', 'SE', 'FL', 'SB', 'WB',
+    'RG', 'LG', 'RT', 'LT', 'OC', 'OT', 'OG', 'DL', 'DE', 'DT', 'NT', 'NG',
+    'LB', 'MLB', 'OLB', 'ILB', 'CB', 'DB', 'FS', 'SS', 'WS', 'NB', 'NK',
+    'KR', 'PR', 'KO', 'FG', 'XP', 'PAT', 'PP', 'PA', 'PO', 'IZ', 'OZ', 'GZ',
+    'RZ', 'GL', 'RPO', 'TD', 'LO', 'RO', 'LI', 'RI', 'PS', 'BS', 'LOS',
+    'MOF', 'MOFO', 'MOFC', 'OK', 'NG', 'VS', 'ID'
+  ]);
+
+  function formatLeftNoteText(rawText) {
+    const src = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const rawLines = src.split('\n').map(l => l.trim()).filter(Boolean);
+    if (!rawLines.length) return '';
+
+    const isHeadingLine = line => /^(?:\d+\s*-?\s*STEP(?:\s+PASS)?|QUICK\s+PASS|DROP\s*-?\s*BACK(?:\s+PASS)?|PLAY\s*ACTION(?:\s+PASS)?|PA\s+PASS|SCREEN\s+PASS|SPRINT\s*OUT(?:\s+PASS)?|ROLL\s*OUT(?:\s+PASS)?)$/i.test(line);
+    const nonHeading = rawLines.filter(l => !isHeadingLine(l));
+    const workingLines = nonHeading.length ? nonHeading : rawLines;
+
+    const formatted = workingLines.map(line => {
+      // Remove leading "OL :" or "PP :" prefix (keep QB:, WR:, etc.)
+      let s = line.replace(/^(?:OL|PP)\s*[:：]\s*/i, '');
+      // Strip leading digits directly attached to 2+ letters (e.g. "3Tokotoko Right" -> "Tokotoko Right"), keeping "301S", "3rd", "10yd", "2PT", etc.
+      s = s.replace(/(^|[\s/(\[（])(\d+)([A-Za-z]{2,})(?=$|[\s/)\]）,:：.!?])/g, (m, pre, num, word) => {
+        if (/^(?:st|nd|rd|th|yd|yds|pt|pts|step|steps|man|men|high|low|deep|under|over)$/i.test(word)) {
+          return m;
+        }
+        return pre + word;
+      });
+      // Convert ALL-CAPS standalone English words to Title Case, keeping football acronyms & alphanumeric codes (e.g. 301S)
+      s = s.replace(/(^|[^A-Za-z0-9])([A-Z]{2,})(?=[^A-Za-z0-9]|$)/g, (m, pre, word) => {
+        if (FOOTBALL_UPPER_ACRONYMS.has(word)) return m;
+        return pre + word[0] + word.slice(1).toLowerCase();
+      });
+      return s.trim();
+    }).filter(Boolean);
+
+    return formatted.join('\n');
+  }
+
+  function formatCardLeftNote(card) {
+    if (!card || !card.noteBoxLeft) return false;
+    const isObj = typeof card.noteBoxLeft === 'object';
+    const origText = isObj ? String(card.noteBoxLeft.text || '') : String(card.noteBoxLeft || '');
+    if (!origText.trim()) return false;
+    const nextText = formatLeftNoteText(origText);
+    if (nextText === origText) return false;
+    if (isObj) {
+      card.noteBoxLeft = { ...card.noteBoxLeft, text: nextText };
+    } else {
+      card.noteBoxLeft = { text: nextText, color: '#111827', size: 20, bold: true };
+    }
+    return true;
+  }
+
   function migrateCardFooterTextsToNoteBox(card) {
     if (!card || !Array.isArray(card.elements)) return false;
     const moved = [];
@@ -8363,13 +8418,13 @@
     const addedLines = moved.map(m => String(m.text || '').trim()).filter(Boolean).join('\n');
     const curNb = (card.noteBoxLeft && typeof card.noteBoxLeft === 'object')
       ? card.noteBoxLeft
-      : { text: typeof card.noteBoxLeft === 'string' ? card.noteBoxLeft : '', color: moved[0].color || '#dc2626', size: clamp(Math.round(moved[0].size || 15), 12, 17), bold: moved[0].bold !== false };
+      : { text: typeof card.noteBoxLeft === 'string' ? card.noteBoxLeft : '', color: moved[0].color || '#dc2626', size: 20, bold: moved[0].bold !== false };
     const existingText = String(curNb.text || '').trim();
-    const nextText = existingText ? `${existingText}\n${addedLines}` : addedLines;
+    const nextText = formatLeftNoteText(existingText ? `${existingText}\n${addedLines}` : addedLines);
     card.noteBoxLeft = {
       text: nextText,
       color: existingText ? (curNb.color || '#111827') : (moved[0].color || '#dc2626'),
-      size: existingText ? (curNb.size || 15) : clamp(Math.round(moved[0].size || 15), 12, 17),
+      size: existingText ? (curNb.size || 20) : 20,
       bold: curNb.bold !== false
     };
     card.elements = kept;
@@ -13373,6 +13428,73 @@
         await importExcelToSpecificGame(file, target);
       }
       e.target.value = '';
+    });
+    document.getElementById('btnCloudFormatLeftNotes')?.addEventListener('click', async () => {
+      if (!fbDb || !cloudUser) return;
+      if (!confirm('クラウド上のすべての対戦校・試合について、左メモBoxの表記を一括整形しますか？\n\n・3STEP PASS 等の見出し行を削除\n・OL : / PP : の接頭辞を削除（QB: 等は維持）\n・3Tokotoko Right → Tokotoko Right のように先頭数字を削除\n・MAN LEFT → Man Left のように大文字を先頭大文字へ統一（301S・略語は維持）')) return;
+      const btn = document.getElementById('btnCloudFormatLeftNotes');
+      const origText = btn ? btn.textContent : '';
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ 整形中...'; }
+      try {
+        const wsList = workspacesCache.length
+          ? workspacesCache
+          : (await fbDb.collection('workspaces').get()).docs.map(d => ({ id: d.id }));
+        let updatedCards = 0;
+        const now = Date.now();
+        for (const ws of wsList) {
+          const wsRef = fbDb.collection('workspaces').doc(ws.id);
+          const snap = await wsRef.collection('drawings').get();
+          const updates = [];
+          snap.docs.forEach(doc => {
+            const d = doc.data() || {};
+            if (!d.noteBoxLeft) return;
+            const tempCard = { noteBoxLeft: deepClone(d.noteBoxLeft) };
+            if (formatCardLeftNote(tempCard)) {
+              updatedCards++;
+              updates.push({ ref: doc.ref, id: doc.id, noteBoxLeft: tempCard.noteBoxLeft });
+              if (ws.id === selectedWsId && wsDrawingsMap.has(doc.id)) {
+                const cur = wsDrawingsMap.get(doc.id);
+                if (cur) cur.noteBoxLeft = tempCard.noteBoxLeft;
+              }
+              const mem = wsMemoryCache.get(ws.id);
+              if (mem && mem.drawings && mem.drawings.has(doc.id)) {
+                const mCur = mem.drawings.get(doc.id);
+                if (mCur) mCur.noteBoxLeft = tempCard.noteBoxLeft;
+              }
+            }
+          });
+          for (let i = 0; i < updates.length; i += 350) {
+            const batch = fbDb.batch();
+            updates.slice(i, i + 350).forEach(u => {
+              batch.update(u.ref, {
+                noteBoxLeft: u.noteBoxLeft,
+                _updatedAt: now,
+                _updatedBy: getCloudUserName(),
+                _clientId: CLIENT_ID
+              });
+            });
+            await batch.commit();
+          }
+        }
+        let localChanged = false;
+        (state.cards || []).forEach(c => {
+          if (formatCardLeftNote(c)) {
+            localChanged = true;
+            lastSyncedCardJson.set(c.id, JSON.stringify(stripCardForCloud(c)));
+          }
+        });
+        if (localChanged) {
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+          renderCanvas();
+          renderDeckList();
+        }
+        alert(`左メモの一括整形が完了しました！\n対象カード: ${updatedCards}枚の左メモを更新しました。`);
+      } catch (err) {
+        console.error('Left note format error:', err);
+        alert('左メモの一括整形に失敗しました: ' + (err.message || err));
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = origText; }
+      }
     });
     document.getElementById('btnCloudMigrateNoteTexts')?.addEventListener('click', async () => {
       if (!fbDb || !cloudUser) return;
