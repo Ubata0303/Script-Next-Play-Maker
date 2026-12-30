@@ -11224,6 +11224,10 @@
         cloudUser = user || null;
         renderCloudModalState();
         if (cloudUser) {
+          const initP = parseUrlLinkParams();
+          if (initP.ws && initP.histId) {
+            prefetchScriptHistory(initP.ws, initP.histId);
+          }
           subscribeWorkspacesList();
           subscribeSharedTemplates();
         } else {
@@ -11369,7 +11373,6 @@
       const savedWs = urlP.ws || localStorage.getItem(CLOUD_WS_KEY);
       const targetWs = workspacesCache.find(w => w.id === savedWs) || workspacesCache[0];
       if (targetWs) {
-        await selectWorkspaceInModal(targetWs.id);
         if (urlP.histId || urlP.game || urlP.src) {
           let gName = urlP.game;
           if (!gName && urlP.src) {
@@ -11379,8 +11382,11 @@
             await openWorkspaceGame(targetWs.id, targetWs.name || targetWs.id, gName || '__script__', urlP.src, urlP.docId, urlP.histId);
           } else if (gName) {
             await openWorkspaceGame(targetWs.id, targetWs.name || targetWs.id, gName, urlP.src, urlP.docId, '');
+          } else {
+            await selectWorkspaceInModal(targetWs.id);
           }
         } else {
+          await selectWorkspaceInModal(targetWs.id);
           const lastGame = localStorage.getItem(CLOUD_GAME_KEY);
           if (lastGame && !activeRoomId) {
             const games = buildWorkspaceGamesList();
@@ -11507,6 +11513,40 @@
         st.delete('drawings_' + wsId);
       } catch {}
     }).catch(() => {});
+  }
+
+  function saveHistoryIdb(wsId, histId, data) {
+    if (!wsId || !histId || !data) return;
+    openDrawCacheDb().then(db => {
+      try {
+        const tx = db.transaction('ws', 'readwrite');
+        tx.objectStore('ws').put({ savedAt: Date.now(), data }, `hist_${wsId}_${histId}`);
+      } catch {}
+    }).catch(() => {});
+  }
+
+  function loadHistoryIdb(wsId, histId) {
+    if (!wsId || !histId) return Promise.resolve(null);
+    return openDrawCacheDb().then(db => new Promise(resolve => {
+      try {
+        const tx = db.transaction('ws', 'readonly');
+        const g = tx.objectStore('ws').get(`hist_${wsId}_${histId}`);
+        g.onsuccess = () => resolve((g.result && g.result.data) ? g.result.data : null);
+        g.onerror = () => resolve(null);
+      } catch { resolve(null); }
+    })).catch(() => null);
+  }
+
+  const prefetchedHistPromises = new Map();
+  function prefetchScriptHistory(wsId, histId) {
+    if (!fbDb || !wsId || !histId) return null;
+    const key = `${wsId}::${histId}`;
+    if (!prefetchedHistPromises.has(key)) {
+      const p = fbDb.collection('workspaces').doc(wsId).collection('history').doc(histId).get()
+        .catch(e => { console.warn('History prefetch error:', e); return null; });
+      prefetchedHistPromises.set(key, p);
+    }
+    return prefetchedHistPromises.get(key);
   }
 
   async function selectWorkspaceInModal(wsId) {
@@ -12271,11 +12311,13 @@
     }
     if (!fbDb || !cloudUser) { setDeepLinkLoadingOverlay(false); return; }
     const wsRef = fbDb.collection('workspaces').doc(wsId);
+    const cachedHistPromise = histId ? loadHistoryIdb(wsId, histId) : Promise.resolve(null);
     const histFetchPromise = histId
-      ? wsRef.collection('history').doc(histId).get().catch(e => { console.warn('History fetch error:', e); return null; })
+      ? (prefetchScriptHistory(wsId, histId) || wsRef.collection('history').doc(histId).get().catch(e => { console.warn('History fetch error:', e); return null; }))
       : Promise.resolve(null);
 
-    if (activeWsId !== wsId) {
+    if (selectedWsId !== wsId || !unsubDrawingsCol) {
+      selectedWsId = wsId;
       await attachWorkspaceListeners(wsId);
     }
     if (unsubPresenceCol) { unsubPresenceCol(); unsubPresenceCol = null; }
@@ -12298,17 +12340,27 @@
     }
 
     if (activeHistoryId) {
-      const hSnap = await histFetchPromise;
-      if (hSnap && hSnap.exists && hSnap.data()) {
-        const hData = hSnap.data();
-        activeHistoryEntry = { id: activeHistoryId, ...deepClone(hData) };
-        if (hData.customDrawings) {
-          activeHistoryCustomDrawings = deepClone(hData.customDrawings);
+      const cachedHist = await cachedHistPromise;
+      if (cachedHist) {
+        activeHistoryEntry = { id: activeHistoryId, ...deepClone(cachedHist) };
+        if (cachedHist.customDrawings) {
+          activeHistoryCustomDrawings = deepClone(cachedHist.customDrawings);
+        }
+      } else {
+        const hSnap = await histFetchPromise;
+        if (hSnap && hSnap.exists && hSnap.data()) {
+          const hData = hSnap.data();
+          saveHistoryIdb(wsId, activeHistoryId, hData);
+          activeHistoryEntry = { id: activeHistoryId, ...deepClone(hData) };
+          if (hData.customDrawings) {
+            activeHistoryCustomDrawings = deepClone(hData.customDrawings);
+          }
         }
       }
       unsubHistoryDoc = wsRef.collection('history').doc(activeHistoryId).onSnapshot(snap => {
         if (!snap.exists || !activeHistoryId) return;
         const data = snap.data() || {};
+        saveHistoryIdb(wsId, activeHistoryId, data);
         activeHistoryEntry = { id: activeHistoryId, ...deepClone(data) };
         if (data._customClientId === CLIENT_ID) return;
         const nextMap = data.customDrawings || {};
