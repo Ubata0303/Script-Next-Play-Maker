@@ -2629,9 +2629,6 @@
           <button class="btn sm danger" id="btnDeleteSel" title="選択物を削除 (Delete)">削除</button>
         </div>
 
-        <div class="spacer"></div>
-
-        <button class="btn sm danger" id="btnClearCanvas" title="現在のカードの図をクリア">全消去</button>
       </div>
 
       <!-- Dedicated 2nd Row for Player Quick Actions (OF Routes / DF Actions) -->
@@ -10431,7 +10428,7 @@
     document.getElementById('btnClearPlayerRoutes').addEventListener('click', clearSelectedPlayerRoutes);
     document.getElementById('btnDuplicateSel').addEventListener('click', duplicateSelected);
     document.getElementById('btnDeleteSel').addEventListener('click', deleteSelected);
-    document.getElementById('btnClearCanvas').addEventListener('click', () => {
+    document.getElementById('btnClearCanvas')?.addEventListener('click', () => {
       if (!confirm('現在のカードの図をすべて消去しますか？')) return;
       pushUndo();
       getCard().elements = [];
