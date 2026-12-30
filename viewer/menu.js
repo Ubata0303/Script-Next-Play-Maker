@@ -45,6 +45,16 @@
     .tbm-drawer a { display: block; padding: 13px 14px; margin-bottom: 4px; border-radius: 10px; text-decoration: none; color: #334155; font-weight: 600; font-size: 1rem; }
     .tbm-drawer a.active { background: #3b82f6; color: #fff; }
     .tbm-drawer a:not(.active):active { background: #f1f5f9; }
+    .tbm-desktop-nav { display: none; align-items: center; gap: 4px; margin-left: 8px; }
+    .tbm-desktop-nav a { padding: 6px 11px; border-radius: 8px; text-decoration: none; color: #475569; font-size: 0.84rem; font-weight: 700; white-space: nowrap; transition: background .15s, color .15s; }
+    .tbm-desktop-nav a:hover { background: #f1f5f9; color: #0f172a; }
+    .tbm-desktop-nav a.active { background: #eff6ff; color: #1d4ed8; }
+    @media (min-width: 900px) {
+        .tbm-btn, .tbm-page { display: none !important; }
+        .tbm-desktop-nav { display: flex; }
+        .tbm-bar { padding: 0 20px; gap: 12px; }
+        .tbm-rep-select { max-width: 260px; font-size: 0.82rem; margin-left: auto; }
+    }
     `;
     const style = document.createElement('style');
     style.textContent = css;
@@ -228,13 +238,24 @@
     window.addEventListener('tb-reports-updated', e => renderReportSwitcher(e.detail));
     renderReportSwitcher();
 
+    const desktopNav = document.createElement('nav');
+    desktopNav.className = 'tbm-desktop-nav';
     PAGES.forEach(p => {
         const a = document.createElement('a');
         a.href = p.href;
         a.textContent = p.label;
         if (p === current) a.className = 'active';
         drawer.appendChild(a);
+
+        const da = document.createElement('a');
+        da.href = p.href;
+        da.textContent = p.label;
+        if (p === current) da.className = 'active';
+        desktopNav.appendChild(da);
     });
+    const repElInBar = bar.querySelector('#tbm-report-select');
+    if (repElInBar) bar.insertBefore(desktopNav, repElInBar);
+    else bar.appendChild(desktopNav);
 
     // パスワードを保存している人向けに、メニューからもログアウトできるように
     const logout = document.createElement('a');

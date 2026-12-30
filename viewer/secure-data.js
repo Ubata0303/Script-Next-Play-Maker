@@ -300,8 +300,46 @@
 
     if (IS_EMBED) {
         const st = document.createElement('style');
-        st.textContent = '.sidebar, .tb-nav, .tb-menu-bar, .tb-mobile-header, .tbm-bar, .tbm-spacer, #tb-logout-btn { display: none !important; } .app-container { display: block !important; } .main-content { margin-left: 0 !important; width: 100% !important; max-width: 100% !important; padding: 16px 20px !important; } body { padding-top: 8px !important; }';
+        st.textContent = [
+            '.sidebar, .tb-nav, .tb-menu-bar, .tb-mobile-header, .tbm-bar, .tbm-spacer, #tb-logout-btn { display: none !important; }',
+            'body { padding: 10px 14px 24px !important; background: #ffffff !important; min-height: auto !important; display: block !important; }',
+            '.app-container { display: block !important; width: 100% !important; max-width: 100% !important; height: auto !important; overflow: visible !important; padding: 8px 12px 20px !important; border: none !important; box-shadow: none !important; }',
+            '.container { max-width: 100% !important; width: 100% !important; }',
+            '.main-content { margin-left: 0 !important; width: 100% !important; max-width: 100% !important; padding: 8px 10px 20px !important; overflow: visible !important; }',
+            '.filter-card { top: 8px !important; }'
+        ].join('\n');
         (document.head || document.documentElement).appendChild(st);
+
+        // Notify parent iframe container of content height to avoid double scrollbars on PC
+        const isPlayPageEmbed = /play\.html/i.test(location.pathname);
+        if (!isPlayPageEmbed && window.parent && window.parent !== window) {
+            const targetOrigin = location.protocol === 'file:' ? '*' : location.origin;
+            let lastSentH = 0;
+            const postHeight = () => {
+                try {
+                    const bodyH = document.body ? document.body.scrollHeight : 0;
+                    const docH = document.documentElement ? document.documentElement.scrollHeight : 0;
+                    const h = Math.max(bodyH, docH);
+                    if (h > 100 && Math.abs(h - lastSentH) > 6) {
+                        lastSentH = h;
+                        window.parent.postMessage({ type: 'SCOUT_MASTER_EMBED_HEIGHT', height: h }, targetOrigin);
+                    }
+                } catch (_) {}
+            };
+            window.addEventListener('load', () => {
+                postHeight();
+                setTimeout(postHeight, 300);
+                setTimeout(postHeight, 1000);
+            });
+            if (typeof ResizeObserver !== 'undefined') {
+                const startRo = () => {
+                    if (!document.body) return;
+                    new ResizeObserver(() => postHeight()).observe(document.body);
+                };
+                if (document.body) startRo();
+                else document.addEventListener('DOMContentLoaded', startRo);
+            }
+        }
     }
 
     function requestEmbedDataFromParent() {

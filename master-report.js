@@ -309,7 +309,7 @@
 
   // Respond to iframe postMessage requests (same-origin on http(s), or child iframe on file://)
   window.addEventListener("message", ev => {
-    if (!ev || !ev.data || ev.data.type !== "SCOUT_MASTER_REQ_DATA" || !ev.source) return;
+    if (!ev || !ev.data || !ev.source) return;
     const isFileProto = location.protocol === "file:";
     if (isFileProto) {
       const isChildFrame = Array.from(document.querySelectorAll("iframe")).some(f => f.contentWindow === ev.source);
@@ -317,11 +317,21 @@
     } else {
       if (ev.origin !== location.origin) return;
     }
-    try {
-      const payload = buildUnifiedPayload();
-      ev.source.postMessage({ type: "SCOUT_MASTER_DATA", payload }, isFileProto ? "*" : location.origin);
-    } catch (e) {
-      console.warn("postMessage bridge error:", e);
+    if (ev.data.type === "SCOUT_MASTER_REQ_DATA") {
+      try {
+        const payload = buildUnifiedPayload();
+        ev.source.postMessage({ type: "SCOUT_MASTER_DATA", payload }, isFileProto ? "*" : location.origin);
+      } catch (e) {
+        console.warn("postMessage bridge error:", e);
+      }
+    } else if (ev.data.type === "SCOUT_MASTER_EMBED_HEIGHT") {
+      const h = Number(ev.data.height);
+      if (!isFinite(h) || h < 320) return;
+      const iframes = Array.from(document.querySelectorAll("iframe.master-embed-frame"));
+      const targetFrame = iframes.find(f => f.contentWindow === ev.source);
+      if (targetFrame && targetFrame.dataset.autoHeight === "1") {
+        targetFrame.style.height = Math.min(12000, Math.max(640, Math.ceil(h) + 24)) + "px";
+      }
     }
   });
 
@@ -719,9 +729,13 @@
     MASTER_STATE.needsReloadOnShow = false;
     const bust = Date.now();
     const sep = url.includes("?") ? "&" : "?";
+    const useAutoHeight = tabKey !== "diagram";
+    const frameStyle = useAutoHeight
+      ? "width:100%;height:760px;min-height:640px;border:none;display:block;background:#FFFFFF;"
+      : "width:100%;height:calc(100vh - 180px);min-height:700px;border:none;display:block;background:#F8FAFC;";
     panel.innerHTML = `
       <div style="background:#fff;border:1px solid #E2E8F0;border-radius:14px;overflow:hidden;box-shadow:0 2px 10px rgba(15,23,42,0.05);">
-        <iframe src="${url}${sep}_t=${bust}" data-sig="${esc(MASTER_STATE.cachedBridgeSig)}" style="width:100%;height:82vh;min-height:680px;border:none;display:block;background:#F8FAFC;"></iframe>
+        <iframe class="master-embed-frame" data-auto-height="${useAutoHeight ? "1" : "0"}" src="${url}${sep}_t=${bust}" data-sig="${esc(MASTER_STATE.cachedBridgeSig)}" style="${frameStyle}"></iframe>
       </div>
     `;
   }
