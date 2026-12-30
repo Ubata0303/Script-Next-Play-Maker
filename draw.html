@@ -4724,13 +4724,6 @@
         return out;
       };
 
-      const isPageBadgeTextEl = el => !!(el && (el.isPageBadge === true || (/^\s*\d+\s*\/\s*\d+\s*$/.test(String(el.text || '')) && Number(el.size) >= 40)));
-      const getUnifiedTextSize = el => {
-        if (isPageBadgeTextEl(el)) return Number(el.size) || 50;
-        if (el && el.sizeManuallySet && el.size) return Number(el.size);
-        if (el && el.isCadenceText) return Number(el.size) || 32;
-        return 20;
-      };
       const getUnifiedNoteSize = nb => {
         if (nb && typeof nb === 'object' && nb.sizeManuallySet && nb.size) return Number(nb.size);
         return 20;
@@ -5151,6 +5144,13 @@
     }
 
     // 4. Text / Callout Labels
+    const isPageBadgeTextEl = el => !!(el && (el.isPageBadge === true || (/^\s*\d+\s*\/\s*\d+\s*$/.test(String(el.text || '')) && Number(el.size) >= 40)));
+    const getUnifiedTextSize = el => {
+      if (isPageBadgeTextEl(el)) return Number(el.size) || 50;
+      if (el && el.sizeManuallySet && el.size) return Number(el.size);
+      if (el && el.isCadenceText) return Number(el.size) || 32;
+      return 20;
+    };
     for (const el of card.elements) {
       if (el.type !== 'text') continue;
       const g = svgEl('g', { 'data-id': el.id, style: interactive ? 'cursor:move;' : '' }, textLayer);
