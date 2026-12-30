@@ -49,6 +49,9 @@
     .tbm-desktop-nav a { padding: 6px 11px; border-radius: 8px; text-decoration: none; color: #475569; font-size: 0.84rem; font-weight: 700; white-space: nowrap; transition: background .15s, color .15s; }
     .tbm-desktop-nav a:hover { background: #f1f5f9; color: #0f172a; }
     .tbm-desktop-nav a.active { background: #eff6ff; color: #1d4ed8; }
+    @media (max-width: 899px) {
+        #tb-shared-banner { display: none !important; }
+    }
     @media (min-width: 900px) {
         .tbm-btn, .tbm-page { display: none !important; }
         .tbm-desktop-nav { display: flex; }
