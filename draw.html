@@ -10010,6 +10010,10 @@
     if (!selectedIds.size) return;
     const card = getCard();
     pushUndo();
+    const removedCadence = card.elements.some(el => selectedIds.has(el.id) && el && el.type === 'text' && el.isCadenceText);
+    if (removedCadence && activeHistoryId) {
+      card.cadenceRemoved = true;
+    }
     card.elements = card.elements.filter(el => !selectedIds.has(el.id));
     // Clean dangling anchors
     card.elements.forEach(el => {
@@ -10222,55 +10226,6 @@
       if (state.currentCardIdx < state.cards.length - 1) selectCard(state.currentCardIdx + 1);
     });
 
-    // Insert Registered Cadence as a normal movable Text element inside the diagram (top-center)
-    async function fetchWorkspaceCadenceTitle() {
-      const extractTitle = ex => {
-        if (!ex) return '';
-        if (Array.isArray(ex.cadencePages)) {
-          for (const pg of ex.cadencePages) {
-            const h = String((pg && pg.headline) || '').replace(/\{(?:blue|red|orange):([\s\S]*?)\}/g, '$1').trim();
-            if (h) return h;
-          }
-        }
-        if (ex.cadence && ex.cadence.headline) {
-          return String(ex.cadence.headline).replace(/\{(?:blue|red|orange):([\s\S]*?)\}/g, '$1').trim();
-        }
-        return '';
-      };
-      try {
-        const wsId = activeWsId || selectedWsId;
-        if (fbDb && cloudUser && wsId) {
-          const wsRef = fbDb.collection('workspaces').doc(wsId);
-          const wsDoc = await wsRef.get();
-          const data = wsDoc.exists ? (wsDoc.data() || {}) : {};
-          if (data.extra) {
-            const t = extractTitle(data.extra);
-            if (t) return t;
-          }
-          if (data.extraMeta && data.extraMeta.chunkCount > 0) {
-            const snaps = await Promise.all(
-              Array.from({ length: data.extraMeta.chunkCount }, (_, i) => wsRef.collection('chunks').doc(`extra_${i}`).get())
-            );
-            const joined = snaps.map(s => (s.exists && s.data() && s.data().data) || '').join('');
-            if (joined) {
-              const t = extractTitle(JSON.parse(joined));
-              if (t) return t;
-            }
-          }
-        }
-      } catch (e) {
-        console.warn('fetchWorkspaceCadenceTitle error:', e);
-      }
-      try {
-        const raw = localStorage.getItem('tb-extra-data');
-        if (raw) {
-          const t = extractTitle(JSON.parse(raw));
-          if (t) return t;
-        }
-      } catch {}
-      return '';
-    }
-
     document.getElementById('btnInsertCadence')?.addEventListener('click', async () => {
       const card = getCard();
       if (!card) return;
@@ -10281,6 +10236,7 @@
         cadText = inp.trim();
       }
       pushUndo();
+      delete card.cadenceRemoved;
       const newEl = {
         id: uid(),
         type: 'text',
@@ -10290,7 +10246,8 @@
         text: cadText,
         color: '#dc2626',
         size: 20,
-        bold: true
+        bold: true,
+        isCadenceText: true
       };
       card.elements.push(newEl);
       selectedIds = new Set([newEl.id]);
@@ -12197,7 +12154,77 @@
     }
 
     cards.forEach(migrateRedZoneCardToV2);
+    cards.forEach(applyAutoCadenceToScriptCard);
     return cards;
+  }
+
+  let activeWsCadenceTitle = '';
+
+  async function fetchWorkspaceCadenceTitle(targetWsId = '') {
+    const extractTitle = ex => {
+      if (!ex) return '';
+      if (Array.isArray(ex.cadencePages)) {
+        for (const pg of ex.cadencePages) {
+          const h = String((pg && pg.headline) || '').replace(/\{(?:blue|red|orange):([\s\S]*?)\}/g, '$1').trim();
+          if (h) return h;
+        }
+      }
+      if (ex.cadence && ex.cadence.headline) {
+        return String(ex.cadence.headline).replace(/\{(?:blue|red|orange):([\s\S]*?)\}/g, '$1').trim();
+      }
+      return '';
+    };
+    try {
+      const wsId = targetWsId || activeWsId || selectedWsId;
+      if (fbDb && cloudUser && wsId) {
+        const wsRef = fbDb.collection('workspaces').doc(wsId);
+        const wsDoc = await wsRef.get();
+        const data = wsDoc.exists ? (wsDoc.data() || {}) : {};
+        if (data.extra) {
+          const t = extractTitle(data.extra);
+          if (t) return t;
+        }
+        if (data.extraMeta && data.extraMeta.chunkCount > 0) {
+          const snaps = await Promise.all(
+            Array.from({ length: data.extraMeta.chunkCount }, (_, i) => wsRef.collection('chunks').doc(`extra_${i}`).get())
+          );
+          const joined = snaps.map(s => (s.exists && s.data() && s.data().data) || '').join('');
+          if (joined) {
+            const t = extractTitle(JSON.parse(joined));
+            if (t) return t;
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('fetchWorkspaceCadenceTitle error:', e);
+    }
+    try {
+      const raw = localStorage.getItem('tb-extra-data');
+      if (raw) {
+        const t = extractTitle(JSON.parse(raw));
+        if (t) return t;
+      }
+    } catch {}
+    return '';
+  }
+
+  function applyAutoCadenceToScriptCard(card) {
+    if (!card || !activeWsCadenceTitle || card.cadenceRemoved) return;
+    if (!Array.isArray(card.elements)) card.elements = [];
+    const hasCad = card.elements.some(el => el && el.type === 'text' && el.isCadenceText);
+    if (hasCad) return;
+    card.elements.push({
+      id: 'cad_auto_' + (card.id || uid()),
+      type: 'text',
+      side: 'off',
+      x: Math.round(VIEW_W / 2),
+      y: Math.round(FIELD_TOP + 26),
+      text: activeWsCadenceTitle,
+      color: '#dc2626',
+      size: 20,
+      bold: true,
+      isCadenceText: true
+    });
   }
 
   function buildCardsForScriptHistory(wsName, histEntry) {
@@ -12377,6 +12404,7 @@
     });
 
     cards.forEach(migrateRedZoneCardToV2);
+    cards.forEach(applyAutoCadenceToScriptCard);
     return cards;
   }
 
@@ -12404,6 +12432,7 @@
       const histFetchPromise = histId
         ? (prefetchScriptHistory(wsId, histId) || wsRef.collection('history').doc(histId).get().catch(e => { console.warn('History fetch error:', e); return null; }))
         : Promise.resolve(null);
+      const cadenceTitlePromise = histId ? fetchWorkspaceCadenceTitle(wsId) : Promise.resolve('');
 
       if (selectedWsId !== wsId || !unsubDrawingsCol) {
         selectedWsId = wsId;
@@ -12429,6 +12458,7 @@
       }
 
       if (activeHistoryId) {
+        activeWsCadenceTitle = await cadenceTitlePromise;
         const cachedHist = await cachedHistPromise;
         if (cachedHist) {
           activeHistoryEntry = { id: activeHistoryId, ...deepClone(cachedHist) };

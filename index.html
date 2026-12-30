@@ -1364,11 +1364,46 @@
       color: #15803D;
     }
     .pb-hist-stat {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 3px;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+    .pb-hist-row {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      font-size: 11.5px;
-      font-weight: 700;
+      gap: 5px;
+      white-space: nowrap;
+    }
+    .pb-hist-sub {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: #64748B;
+    }
+    .pb-hist-help {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      border: 1px solid #94A3B8;
+      background: #F8FAFC;
+      color: #475569;
+      font-size: 10.5px;
+      font-weight: 800;
+      cursor: pointer;
+      margin-left: 4px;
+      vertical-align: middle;
+      padding: 0;
+    }
+    .pb-hist-help:hover {
+      background: #EFF6FF;
+      border-color: #3B82F6;
+      color: #1D4ED8;
     }
     .pb-h-snap {
       background: #FEF3C7;
@@ -2645,7 +2680,7 @@
         <div class="fbd-status-bar">
           <div id="wtFbdSummary">🎨 図面連動中</div>
           <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn-cadence-toggle" onclick="applyCadenceTextToDrawings()" style="padding:4px 10px;border-radius:7px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:12px;font-weight:700;cursor:pointer;">📣 絵にCadence追加</button>
+            <button type="button" class="btn-cadence-toggle" onclick="openCadenceEditorFromScript()" style="padding:4px 10px;border-radius:7px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:12px;font-weight:700;cursor:pointer;" title="クリックでCadenceを編集（スカウトで使うプレーへ自動反映されます）">📣 Cadence自動反映</button>
             <button type="button" class="btn-reset-link" onclick="document.getElementById('tabDrawApp').click()">🎨 プレー作図 ↗</button>
           </div>
         </div>
@@ -2689,7 +2724,7 @@
         <div class="fbd-status-bar" style="margin-top:16px;">
           <div id="wtBlockFbdSummary">🎨 図面連動中</div>
           <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn-cadence-toggle" onclick="applyCadenceTextToDrawings()" style="padding:4px 10px;border-radius:7px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:12px;font-weight:700;cursor:pointer;">📣 絵にCadence追加</button>
+            <button type="button" class="btn-cadence-toggle" onclick="openCadenceEditorFromScript()" style="padding:4px 10px;border-radius:7px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:12px;font-weight:700;cursor:pointer;" title="クリックでCadenceを編集（スカウトで使うプレーへ自動反映されます）">📣 Cadence自動反映</button>
             <button type="button" class="btn-reset-link" onclick="document.getElementById('tabDrawApp').click()">🎨 プレー作図 ↗</button>
           </div>
         </div>
@@ -2721,7 +2756,7 @@
           <span style="font-size:17px;font-weight:800;color:#0F172A;">練習用スクリプト</span>
         </div>
         <div id="scFbdSummary" style="font-size:12px;">🎨 Draw図面連動</div>
-        <button type="button" class="btn-cadence-toggle" onclick="applyCadenceTextToDrawings()" style="padding:4px 10px;border-radius:7px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:11.5px;font-weight:700;cursor:pointer;">📣 絵にCadence追加</button>
+        <button type="button" class="btn-cadence-toggle" onclick="openCadenceEditorFromScript()" style="padding:4px 10px;border-radius:7px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:11.5px;font-weight:700;cursor:pointer;" title="クリックでCadenceを編集（スカウトで使うプレーへ自動反映されます）">📣 Cadence自動反映</button>
         <button type="button" class="btn-reset-link" onclick="document.getElementById('tabDrawApp').click()" style="font-size:11.5px;">🎨 プレー作図 ↗</button>
       </div>
       <div class="pb-topbar-right">
@@ -5506,7 +5541,7 @@ function renderPracticePool() {
   const body = document.getElementById("pbPoolBody");
   if (!head || !body) return;
 
-  head.innerHTML = `<tr><th style="width:110px;">追加</th><th>過去回数（スナップ / PLAY計）</th><th>Src（試合 #No）</th><th>Ball On</th><th>D&amp;D</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th></tr>`;
+  head.innerHTML = `<tr><th style="width:110px;">追加</th><th>過去スクリプト回数<button type="button" class="pb-hist-help" title="保存済みスクリプトでの実施回数（この絵＝同じ試合#No ／ 同PLAY＝同じPlay名の合計）" onclick="alert('【過去スクリプト回数の集計ルール】\\n\\nページ下の「保存済みスクリプト」に何回入れたかの合計です（試合の統計回数ではありません）。\\n\\n■ この絵（オレンジ）\\n同じ試合・同じ #番号 のプレー（Src完全一致）を使った回数\\n\\n■ 同PLAY（青）\\n別の試合・別場面も含めて、同じ Play名 を使った合計回数\\n\\n■ カッコ内（1st:○ / 2nd:○）\\nDepth（班）ごとの実施内訳です。')">?</button></th><th>Src（試合 #No）</th><th>Ball On</th><th>D&amp;D</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th></tr>`;
 
   if (!PB_CURRENT_POOL.length) {
     body.innerHTML = `<tr><td colspan="10" style="color:var(--text-muted);text-align:center;padding:24px;">条件に一致するプレーがありません</td></tr>`;
@@ -5530,11 +5565,16 @@ function renderPracticePool() {
 
     let histCell = '<span class="pb-hist-stat pb-h-zero">未実施</span>';
     if (snapTotal > 0 || playTotal > 0) {
-      histCell = `<span class="pb-hist-stat">
-        <span class="${snapTotal > 0 ? "pb-h-snap" : "pb-h-zero"}">スナップ ${fmtD(sc)}</span>
-        <span style="color:#CBD5E1;">|</span>
-        <span class="${playTotal > 0 ? "pb-h-play" : "pb-h-zero"}">PLAY計 ${fmtD(pc)}</span>
-      </span>`;
+      histCell = `<div class="pb-hist-stat">
+        <div class="pb-hist-row">
+          <span class="${snapTotal > 0 ? "pb-h-snap" : "pb-h-zero"}">この絵 ${snapTotal}回</span>
+          ${snapTotal > 0 ? `<span class="pb-hist-sub">(${fmtD(sc)})</span>` : ""}
+        </div>
+        <div class="pb-hist-row">
+          <span class="${playTotal > 0 ? "pb-h-play" : "pb-h-zero"}">同PLAY ${playTotal}回</span>
+          ${playTotal > 0 ? `<span class="pb-hist-sub">(${fmtD(pc)})</span>` : ""}
+        </div>
+      </div>`;
     }
 
     return `
@@ -6501,7 +6541,7 @@ async function downloadPdfFromRows(rows, fileName, btn = null, historyEntry = nu
           const isCustom = !!(historyEntry && historyEntry.customDrawings && historyEntry.customDrawings[liveCard.id]);
           const pNum = Number(liveCard.pageIdx) || (ci + 1);
           const freshTitle = resolveCardDisplayTitle(srcKey, liveCard, pNum, liveCards.length, isCustom);
-          const pngBytes = await renderDrawingCardToPngBytes(liveCard, freshTitle);
+          const pngBytes = await renderDrawingCardToPngBytes(withAutoCadenceForScript(liveCard), freshTitle);
           const pngImage = await outDoc.embedPng(pngBytes);
           const page = outDoc.addPage([841.89, 595.28]); // Exact A4 Landscape
           const pw = 841.89, ph = 595.28;
@@ -6824,7 +6864,7 @@ window.openPdfModal = async function(srcText, histId = null, opts = null) {
         const isCustom = !!(histEntry && histEntry.customDrawings && histEntry.customDrawings[lc.id]);
         const pNum = Number(lc.pageIdx) || (idx + 1);
         const cardTitle = resolveCardDisplayTitle(srcText, lc, pNum, liveCards.length, isCustom);
-        const svg = renderScoutDrawingSvg(lc, cardTitle);
+        const svg = renderScoutDrawingSvg(histEntry ? withAutoCadenceForScript(lc) : lc, cardTitle);
         svg.style.width = "100%";
         svg.style.height = "auto";
         svg.style.display = "block";
@@ -9440,86 +9480,44 @@ const _SCOUT_SVG_CACHE_MAX = 250;
 window.syncScriptCadenceButtons = function () {
   const title = typeof window.getRegisteredCadenceTitle === "function" ? window.getRegisteredCadenceTitle() : "";
   document.querySelectorAll(".btn-cadence-toggle").forEach(btn => {
-    btn.textContent = title ? `📣 全絵にCadence追加（${title}）` : "📣 全絵にCadence追加（未登録）";
+    btn.textContent = title ? `📣 Cadence自動反映: ${title}` : "📣 Cadence未登録（設定）";
     btn.style.background = title ? "#EFF6FF" : "#F8FAFC";
     btn.style.borderColor = title ? "#93C5FD" : "#CBD5E1";
-    btn.style.color = title ? "#1D4ED8" : "#334155";
+    btn.style.color = title ? "#1D4ED8" : "#64748B";
   });
 };
 
-window.applyCadenceTextToDrawings = async function () {
-  const title = typeof window.getRegisteredCadenceTitle === "function" ? window.getRegisteredCadenceTitle() : "";
-  if (!title) {
-    if (confirm("Cadence がまだ登録されていません。\n今すぐ Cadence の作成画面を開きますか？")) {
-      if (typeof window.openExtraEditorModal === "function") window.openExtraEditorModal("cadence");
-    }
-    return;
+window.openCadenceEditorFromScript = function () {
+  if (typeof window.openExtraEditorModal === "function") {
+    window.openExtraEditorModal("cadence");
   }
-  if (!isCloudActive() || !CLOUD_STATE.wsId) {
-    alert("クラウドへのログインが必要です。");
-    return;
-  }
-  const drawings = (typeof DRAWING_STORE !== "undefined" && Array.isArray(DRAWING_STORE.list)) ? DRAWING_STORE.list : [];
-  if (!drawings.length) {
-    alert("この対戦校にはまだ作図データがありません。");
-    return;
-  }
-  const alreadyCount = drawings.filter(c => Array.isArray(c.elements) && c.elements.some(el => el && el.type === "text" && el.isCadenceText)).length;
-  if (alreadyCount > 0) {
-    const mode = confirm(`すでに ${alreadyCount} 枚の絵に Cadence が入っています。\n\n「OK」→ 最新の「${title}」で全絵へ追加・更新する\n「キャンセル」→ 全絵から Cadence テキストを削除するか選ぶ`);
-    if (!mode) {
-      if (!confirm(`全絵から Cadence テキストを削除しますか？`)) return;
-      const wsRef = CLOUD_STATE.db.collection("workspaces").doc(CLOUD_STATE.wsId);
-      const now = Date.now();
-      const targets = drawings.filter(c => c.id && Array.isArray(c.elements) && c.elements.some(el => el && el.type === "text" && el.isCadenceText));
-      for (let i = 0; i < targets.length; i += 350) {
-        const batch = CLOUD_STATE.db.batch();
-        targets.slice(i, i + 350).forEach(c => {
-          const nextEls = c.elements.filter(el => !(el && el.type === "text" && el.isCadenceText));
-          c.elements = nextEls;
-          batch.update(wsRef.collection("drawings").doc(c.id), { elements: nextEls, _updatedAt: now });
-        });
-        await batch.commit();
-      }
-      _SCOUT_SVG_CACHE.clear();
-      alert(`${targets.length} 枚の絵から Cadence を削除しました。`);
-      return;
-    }
-  } else {
-    if (!confirm(`この対戦校の全 ${drawings.length} 枚の絵の中（上・中央）に\n「${title}」を移動可能なテキストとして追加しますか？\n（※ScoutDraw上でドラッグ移動・編集・削除できます）`)) return;
-  }
-  const wsRef = CLOUD_STATE.db.collection("workspaces").doc(CLOUD_STATE.wsId);
-  const now = Date.now();
-  const validCards = drawings.filter(c => c && c.id);
-  for (let i = 0; i < validCards.length; i += 350) {
-    const batch = CLOUD_STATE.db.batch();
-    validCards.slice(i, i + 350).forEach(c => {
-      const els = Array.isArray(c.elements) ? c.elements.slice() : [];
-      const existing = els.find(el => el && el.type === "text" && el.isCadenceText);
-      if (existing) {
-        existing.text = title;
-      } else {
-        els.push({
-          id: "cad_" + Math.random().toString(36).slice(2, 10),
-          type: "text",
-          side: "off",
-          x: 594,
-          y: 99,
-          text: title,
-          color: "#dc2626",
-          size: 20,
-          bold: true,
-          isCadenceText: true
-        });
-      }
-      c.elements = els;
-      batch.update(wsRef.collection("drawings").doc(c.id), { elements: els, _updatedAt: now });
-    });
-    await batch.commit();
-  }
-  _SCOUT_SVG_CACHE.clear();
-  alert(`✅ ${validCards.length} 枚の絵の中（上・中央）に「${title}」を追加しました！\nScoutDraw 上で自由に移動・編集できます。`);
 };
+
+function withAutoCadenceForScript(card) {
+  if (!card || card.cadenceRemoved) return card;
+  const title = typeof window.getRegisteredCadenceTitle === "function" ? window.getRegisteredCadenceTitle() : "";
+  if (!title) return card;
+  const els = Array.isArray(card.elements) ? card.elements : [];
+  if (els.some(el => el && el.type === "text" && el.isCadenceText)) return card;
+  return {
+    ...card,
+    elements: [
+      ...els,
+      {
+        id: "cad_auto_" + (card.id || "0"),
+        type: "text",
+        side: "off",
+        x: 594,
+        y: 99,
+        text: title,
+        color: "#dc2626",
+        size: 20,
+        bold: true,
+        isCadenceText: true
+      }
+    ]
+  };
+}
 
 function renderScoutDrawingSvg(card, titleOverride = "") {
   let _svgCacheKey = null;
