@@ -4739,6 +4739,7 @@
       const getUnifiedTextSize = el => {
         if (isPageBadgeTextEl(el)) return Number(el.size) || 50;
         if (el && el.sizeManuallySet && el.size) return Number(el.size);
+        if (el && el.isCadenceText) return Number(el.size) || 32;
         return 20;
       };
       const getUnifiedNoteSize = nb => {
@@ -6730,6 +6731,7 @@
       return Number(target.size) || 50;
     }
     if (target.sizeManuallySet && target.size) return Number(target.size);
+    if (target.type === 'text' && target.isCadenceText) return Number(target.size) || 32;
     return 20;
   }
 
@@ -10242,10 +10244,11 @@
         type: 'text',
         side: 'off',
         x: Math.round(VIEW_W / 2),
-        y: Math.round(FIELD_TOP + 26),
+        y: Math.round(FIELD_TOP + 34),
         text: cadText,
         color: '#dc2626',
-        size: 20,
+        size: 32,
+        sizeManuallySet: true,
         bold: true,
         isCadenceText: true
       };
@@ -11219,10 +11222,11 @@
         game: sp.get('game') || '',
         src: sp.get('src') || '',
         docId: sp.get('docId') || '',
-        histId: sp.get('histId') || ''
+        histId: sp.get('histId') || '',
+        cadence: sp.get('cadence') || ''
       };
     } catch {
-      return { ws: '', game: '', src: '', docId: '', histId: '' };
+      return { ws: '', game: '', src: '', docId: '', histId: '', cadence: '' };
     }
   }
 
@@ -12199,29 +12203,39 @@
       console.warn('fetchWorkspaceCadenceTitle error:', e);
     }
     try {
-      const raw = localStorage.getItem('tb-extra-data');
+      const wsId = targetWsId || activeWsId || selectedWsId || 'default';
+      const raw = localStorage.getItem(`scout_master_extra_${wsId}`) || localStorage.getItem('scout_master_extra_local');
       if (raw) {
         const t = extractTitle(JSON.parse(raw));
         if (t) return t;
       }
     } catch {}
+    const urlCad = parseUrlLinkParams().cadence;
+    if (urlCad && urlCad.trim()) return urlCad.trim();
     return '';
   }
 
   function applyAutoCadenceToScriptCard(card) {
     if (!card || !activeWsCadenceTitle || card.cadenceRemoved) return;
     if (!Array.isArray(card.elements)) card.elements = [];
-    const hasCad = card.elements.some(el => el && el.type === 'text' && el.isCadenceText);
-    if (hasCad) return;
+    const existing = card.elements.find(el => el && el.type === 'text' && el.isCadenceText);
+    if (existing) {
+      if (!existing.sizeManuallySet) {
+        existing.size = 32;
+        existing.sizeManuallySet = true;
+      }
+      return;
+    }
     card.elements.push({
       id: 'cad_auto_' + (card.id || uid()),
       type: 'text',
       side: 'off',
       x: Math.round(VIEW_W / 2),
-      y: Math.round(FIELD_TOP + 26),
+      y: Math.round(FIELD_TOP + 34),
       text: activeWsCadenceTitle,
       color: '#dc2626',
-      size: 20,
+      size: 32,
+      sizeManuallySet: true,
       bold: true,
       isCadenceText: true
     });
@@ -12458,7 +12472,8 @@
       }
 
       if (activeHistoryId) {
-        activeWsCadenceTitle = await cadenceTitlePromise;
+        const urlCad = parseUrlLinkParams().cadence;
+        activeWsCadenceTitle = (await cadenceTitlePromise) || (urlCad ? urlCad.trim() : '');
         const cachedHist = await cachedHistPromise;
         if (cachedHist) {
           activeHistoryEntry = { id: activeHistoryId, ...deepClone(cachedHist) };

@@ -9462,7 +9462,11 @@ function buildDrawEditUrl(srcText, card, histId = "") {
   if (game) params.set("game", game);
   if (src) params.set("src", src);
   if (card && card.id) params.set("docId", card.id);
-  if (histId) params.set("histId", histId);
+  if (histId) {
+    params.set("histId", histId);
+    const cadTitle = typeof window.getRegisteredCadenceTitle === "function" ? window.getRegisteredCadenceTitle() : "";
+    if (cadTitle) params.set("cadence", cadTitle);
+  }
   return `draw.html?${params.toString()}`;
 }
 
@@ -9471,6 +9475,8 @@ window.pbOpenHistoryDraw = function(histId) {
   const params = new URLSearchParams();
   if (typeof CLOUD_STATE !== "undefined" && CLOUD_STATE.wsId) params.set("ws", CLOUD_STATE.wsId);
   params.set("histId", histId);
+  const cadTitle = typeof window.getRegisteredCadenceTitle === "function" ? window.getRegisteredCadenceTitle() : "";
+  if (cadTitle) params.set("cadence", cadTitle);
   window.open(`draw.html?${params.toString()}`, "_blank");
 };
 
@@ -9508,10 +9514,11 @@ function withAutoCadenceForScript(card) {
         type: "text",
         side: "off",
         x: 594,
-        y: 99,
+        y: 107,
         text: title,
         color: "#dc2626",
-        size: 20,
+        size: 32,
+        sizeManuallySet: true,
         bold: true,
         isCadenceText: true
       }
@@ -10123,7 +10130,7 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
   // 6. Texts
   const isPageBadgeEl = el => !!(el && (el.isPageBadge === true || (/^\s*\d+\s*\/\s*\d+\s*$/.test(String(el.text || "")) && Number(el.size) >= 40)));
   elements.filter(e => e.type === "text").forEach(el => {
-    const sz = isPageBadgeEl(el) ? (Number(el.size) || 50) : ((el.sizeManuallySet && el.size) ? Number(el.size) : 20);
+    const sz = isPageBadgeEl(el) ? (Number(el.size) || 50) : ((el.sizeManuallySet && el.size) ? Number(el.size) : (el.isCadenceText ? (Number(el.size) || 32) : 20));
     const isStart = el.align === "start";
     const lines = String(el.text || "").split("\n");
     const lineH = sz * 1.18;
