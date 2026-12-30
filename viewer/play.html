@@ -38,16 +38,17 @@ body {
     margin: 0 auto;
 }
 
-/* フィルターバー（通常配置：カードの上に浮いて重ならない） */
+/* フィルターバー（上端に隙間なくピタッと固定） */
 .filter-card {
     background: var(--card-bg);
     border-radius: 14px;
     padding: 0.85rem 1rem;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
     border: 1px solid var(--border-color);
     margin-bottom: 1rem;
-    position: relative;
-    z-index: 20;
+    position: sticky;
+    top: 52px;
+    z-index: 100;
 }
 .filter-grid {
     display: grid;
