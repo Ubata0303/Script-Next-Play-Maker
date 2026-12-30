@@ -1984,6 +1984,86 @@
     cursor: pointer;
     user-select: none;
   }
+  /* ===== CHROME SIDE PANEL COMPACT MODE (?compact=1) ===== */
+  #btnTopSidebarToggle {
+    min-width: 30px;
+    padding: 4px 8px;
+    font-size: 14px;
+    font-weight: 800;
+    line-height: 1;
+  }
+  #btnTopSidebarToggle.sb-open {
+    background: #dbeafe;
+    border-color: #60a5fa;
+    color: #1d4ed8;
+  }
+  body.compact-panel {
+    display: flex;
+    flex-direction: column;
+  }
+  body.compact-panel .topbar {
+    height: auto;
+    min-height: 36px;
+    padding: 4px 6px;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  body.compact-panel .topbar .btn {
+    min-height: 26px;
+    padding: 3px 7px;
+    font-size: 11px;
+    gap: 3px;
+  }
+  body.compact-panel .topbar .seg-group .btn {
+    min-height: 24px;
+    padding: 2px 6px;
+    font-size: 10.5px;
+  }
+  body.compact-panel .topbar .sep {
+    display: none;
+  }
+  body.compact-panel #btnBackToScript,
+  body.compact-panel #btnProjectIO {
+    display: none !important;
+  }
+  body.compact-panel .pm-toolbar {
+    height: 50px;
+    padding: 0 6px;
+    gap: 6px;
+  }
+  body.compact-panel .pm-group,
+  body.compact-panel .pm-center-group {
+    gap: 4px;
+  }
+  body.compact-panel .pm-tool {
+    padding: 2px 4px;
+  }
+  body.compact-panel .pm-tool-lbl {
+    font-size: 9px;
+  }
+  body.compact-panel .workspace {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+    overflow: hidden;
+  }
+  body.compact-panel .sidebar {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: min(292px, 84vw);
+    margin-left: 0 !important;
+    transform: translateX(0);
+    transition: transform 0.2s ease;
+    box-shadow: 8px 0 28px rgba(15, 23, 42, 0.24);
+    z-index: 40;
+  }
+  body.compact-panel .sidebar.collapsed {
+    transform: translateX(-104%);
+    box-shadow: none;
+    pointer-events: none;
+  }
 </style>
 <style id="dynamicPageStyle">@page { size: A4 landscape; margin: 7mm; }</style>
 <!-- Firebase SDK v10 (compat) for Real-time Team Collaboration -->
@@ -1997,6 +2077,7 @@
 <div class="topbar-shell">
   <!-- 1st Row: Slim Utility Bar -->
   <header class="topbar">
+    <button type="button" class="btn icon-only" id="btnTopSidebarToggle" title="左サイドバー（ツール・カード一覧）を表示/非表示">☰</button>
     <a class="btn" id="btnBackToScript" href="index.html" style="text-decoration:none;display:inline-flex;align-items:center;gap:4px;background:#0F172A;color:#FFFFFF;border-color:#0F172A;font-weight:800;padding:0 12px;border-radius:7px;" title="Scout Workflow（Excel取込・スクリプト作成）へ戻る">← Scout Workflowへ戻る</a>
 
     <div class="sep" style="height:18px;"></div>
@@ -5102,9 +5183,10 @@
   function getFitCanvasSize() {
     const cont = document.getElementById('canvasContainer');
     const ratio = VIEW_W / VIEW_H;
-    const pad = 24;
-    const availW = Math.max(240, (cont ? cont.clientWidth : 900) - pad);
-    const availH = Math.max(140, (cont ? cont.clientHeight : 640) - pad);
+    const isCompact = document.body.classList.contains('compact-panel');
+    const pad = isCompact ? 8 : 24;
+    const availW = Math.max(180, (cont ? cont.clientWidth : 900) - pad);
+    const availH = Math.max(120, (cont ? cont.clientHeight : 640) - pad);
     let w = availW;
     let h = availW / ratio;
     if (h > availH) {
@@ -5347,7 +5429,7 @@
   }
 
   function startNewLineDraft(startPt, anchorPlayer, tool, downPt = null) {
-    if (lineDraft) finishLineDraft();
+    if (lineDraft) finishLineDraft(false, false, false, false);
     const card = getCard();
     const { style, end, isCurvedSeg, curveSign } = getLineToolProps(tool);
     pushUndo();
@@ -5385,7 +5467,7 @@
   }
 
   function startExtendLineDraft(el, asCurved, downPt = null) {
-    if (lineDraft) finishLineDraft();
+    if (lineDraft) finishLineDraft(false, false, false, false);
     pushUndo();
     el.anchorEndId = null;
     const origLen = el.points.length;
@@ -5489,7 +5571,7 @@
   }
 
   // Finish Plan A route (drops the unclicked trailing cursor preview and commits all clicked segments!)
-  function finishLineDraft(keepCurrentPoint = false, allowKeepIfEmpty = false, fromFinishBtn = false) {
+  function finishLineDraft(keepCurrentPoint = false, allowKeepIfEmpty = false, fromFinishBtn = false, returnToSelect = true) {
     if (!lineDraft) return;
     const el = lineDraft.el;
     const minNeeded = lineDraft.isExtend ? lineDraft.origLen + 1 : 2;
@@ -5533,7 +5615,11 @@
     }
     lineDraft = null;
     saveToStorage();
-    updateModeHint();
+    if (returnToSelect && activeTool !== 'select') {
+      setTool('select');
+    } else {
+      updateModeHint();
+    }
     renderCanvas();
     syncInspector();
   }
@@ -6294,6 +6380,7 @@
         undoStack.pop();
       } else {
         saveToStorage();
+        setTool('select');
       }
       renderCanvas();
       syncInspector();
@@ -6301,6 +6388,7 @@
       const rawPen = dragState.el;
       const beautified = beautifyFreehandPoints(rawPen.points);
       card.elements = card.elements.filter(x => x.id !== rawPen.id);
+      let committedPenLine = false;
       if (beautified && beautified.points.length >= 2) {
         const lineStyle = (activeLineSeg === 'dashed' || activeLineSeg === 'zigzag' || activeLineSeg === 'loop') ? activeLineSeg : 'solid';
         const anchorP = dragState.anchorPlayer;
@@ -6319,12 +6407,14 @@
         };
         card.elements.push(cleanLine);
         selectedIds = new Set([cleanLine.id]);
+        committedPenLine = true;
       } else {
         selectedIds.delete(rawPen.id);
         undoStack.pop();
         updateUndoButtons();
       }
       saveToStorage();
+      if (committedPenLine) setTool('select');
       renderCanvas();
       syncInspector();
     } else if (dragState.kind === 'marquee') {
@@ -9866,9 +9956,46 @@
     });
 
     // Sidebar Toggle & Tabs
-    document.getElementById('btnToggleSidebar').addEventListener('click', () => {
-      document.getElementById('sidebar').classList.toggle('collapsed');
-    });
+    function syncSidebarToggleBtn() {
+      const sb = document.getElementById('sidebar');
+      const topBtn = document.getElementById('btnTopSidebarToggle');
+      if (topBtn && sb) {
+        topBtn.classList.toggle('sb-open', !sb.classList.contains('collapsed'));
+      }
+    }
+    function toggleSidebarDrawer() {
+      const sb = document.getElementById('sidebar');
+      if (!sb) return;
+      sb.classList.toggle('collapsed');
+      syncSidebarToggleBtn();
+      setTimeout(fitFieldSvg, 230);
+    }
+    document.getElementById('btnToggleSidebar').addEventListener('click', toggleSidebarDrawer);
+    document.getElementById('btnTopSidebarToggle')?.addEventListener('click', toggleSidebarDrawer);
+
+    if (/[?&]compact=1\b/.test(location.search)) {
+      document.body.classList.add('compact-panel');
+      document.getElementById('sidebar')?.classList.add('collapsed');
+      requestAnimationFrame(() => fitFieldSvg());
+      // Clicking canvas stage while overlay sidebar is open closes the drawer smoothly
+      document.getElementById('canvasContainer')?.addEventListener('pointerdown', () => {
+        const sb = document.getElementById('sidebar');
+        if (document.body.classList.contains('compact-panel') && sb && !sb.classList.contains('collapsed')) {
+          sb.classList.add('collapsed');
+          syncSidebarToggleBtn();
+        }
+      });
+    }
+    syncSidebarToggleBtn();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const stageEl = document.querySelector('.stage-wrap');
+      if (stageEl) {
+        new ResizeObserver(() => {
+          if (viewScaleMode === 'fit') fitFieldSvg();
+        }).observe(stageEl);
+      }
+    }
     document.querySelectorAll('.sidebar-tab').forEach(tab => {
       tab.addEventListener('click', () => {
         document.querySelectorAll('.sidebar-tab').forEach(t => t.classList.remove('active'));
@@ -9979,6 +10106,7 @@
     document.getElementById('btnNextCard')?.addEventListener('click', () => {
       if (state.currentCardIdx < state.cards.length - 1) selectCard(state.currentCardIdx + 1);
     });
+
 
     // Plan A draft HUD buttons
     document.getElementById('btnFinishPoly').addEventListener('click', () => finishLineDraft(false, false, true));
