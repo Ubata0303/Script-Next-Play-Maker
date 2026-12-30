@@ -5150,7 +5150,7 @@
     const getUnifiedTextSize = el => {
       if (isPageBadgeTextEl(el)) return Number(el.size) || 50;
       if (el && el.sizeManuallySet && el.size) return Number(el.size);
-      if (el && el.isCadenceText) return Number(el.size) || 32;
+      if (el && el.isCadenceText) return Number(el.size) || 50;
       return 20;
     };
     for (const el of card.elements) {
@@ -6722,7 +6722,7 @@
       return Number(target.size) || 50;
     }
     if (target.sizeManuallySet && target.size) return Number(target.size);
-    if (target.type === 'text' && target.isCadenceText) return Number(target.size) || 32;
+    if (target.type === 'text' && target.isCadenceText) return Number(target.size) || 50;
     return 20;
   }
 
@@ -10234,10 +10234,10 @@
         type: 'text',
         side: 'off',
         x: Math.round(VIEW_W / 2),
-        y: Math.round(FIELD_TOP + 34),
+        y: Math.round(FIELD_TOP + 42),
         text: cadText,
         color: '#dc2626',
-        size: 32,
+        size: 50,
         sizeManuallySet: true,
         bold: true,
         isCadenceText: true
@@ -12209,7 +12209,7 @@
     const existing = card.elements.find(el => el && el.type === 'text' && el.isCadenceText);
     if (existing) {
       if (!existing.sizeManuallySet) {
-        existing.size = 32;
+        existing.size = 50;
         existing.sizeManuallySet = true;
       }
       return;
@@ -12219,10 +12219,10 @@
       type: 'text',
       side: 'off',
       x: Math.round(VIEW_W / 2),
-      y: Math.round(FIELD_TOP + 34),
+      y: Math.round(FIELD_TOP + 42),
       text: activeWsCadenceTitle,
       color: '#dc2626',
-      size: 32,
+      size: 50,
       sizeManuallySet: true,
       bold: true,
       isCadenceText: true

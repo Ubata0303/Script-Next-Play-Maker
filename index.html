@@ -9514,10 +9514,10 @@ function withAutoCadenceForScript(card) {
         type: "text",
         side: "off",
         x: 594,
-        y: 107,
+        y: 115,
         text: title,
         color: "#dc2626",
-        size: 32,
+        size: 50,
         sizeManuallySet: true,
         bold: true,
         isCadenceText: true
@@ -10130,7 +10130,7 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
   // 6. Texts
   const isPageBadgeEl = el => !!(el && (el.isPageBadge === true || (/^\s*\d+\s*\/\s*\d+\s*$/.test(String(el.text || "")) && Number(el.size) >= 40)));
   elements.filter(e => e.type === "text").forEach(el => {
-    const sz = isPageBadgeEl(el) ? (Number(el.size) || 50) : ((el.sizeManuallySet && el.size) ? Number(el.size) : (el.isCadenceText ? (Number(el.size) || 32) : 20));
+    const sz = isPageBadgeEl(el) ? (Number(el.size) || 50) : ((el.sizeManuallySet && el.size) ? Number(el.size) : (el.isCadenceText ? (Number(el.size) || 50) : 20));
     const isStart = el.align === "start";
     const lines = String(el.text || "").split("\n");
     const lineH = sz * 1.18;
