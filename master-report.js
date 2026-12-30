@@ -773,7 +773,7 @@
     const fourthCnt = (Array.isArray(ml.fgMembers) ? ml.fgMembers.length : 0) + (Array.isArray(ml.pcMembers) ? ml.pcMembers.length : 0);
     const cadCnt = Array.isArray(ex.cadencePages) ? ex.cadencePages.length : (ex.cadence ? 1 : 0);
     if (dot) dot.style.background = ml.numColor || "#0432FF";
-    if (sum) sum.textContent = `✅ Member List / Cadence 読込済${ex.teamName ? `（${ex.teamName}）` : ""}`;
+    if (sum) sum.textContent = `✅ Member List / Cadence 登録済${ex.teamName ? `（${ex.teamName}）` : ""}`;
     let tsLabel = "";
     const tsVal = ex.updatedAt || null;
     const byVal = String(ex.updatedBy || "").trim();
