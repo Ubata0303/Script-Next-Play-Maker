@@ -301,12 +301,12 @@
     if (IS_EMBED) {
         const st = document.createElement('style');
         st.textContent = [
-            '.sidebar, .tb-nav, .tb-menu-bar, .tb-mobile-header, .tbm-bar, .tbm-spacer, #tb-logout-btn { display: none !important; }',
+            '.sidebar, .tb-nav, .tb-menu-bar, .tb-mobile-header, .tbm-bar, .tbm-spacer, #tb-logout-btn, #tb-shared-banner { display: none !important; }',
             'body { padding: 10px 14px 24px !important; background: #ffffff !important; min-height: auto !important; display: block !important; }',
             '.app-container { display: block !important; width: 100% !important; max-width: 100% !important; height: auto !important; overflow: visible !important; padding: 8px 12px 20px !important; border: none !important; box-shadow: none !important; }',
             '.container { max-width: 100% !important; width: 100% !important; }',
             '.main-content { margin-left: 0 !important; width: 100% !important; max-width: 100% !important; padding: 8px 10px 20px !important; overflow: visible !important; }',
-            '.filter-card { top: 8px !important; }'
+            '.filter-card { position: relative !important; top: auto !important; }'
         ].join('\n');
         (document.head || document.documentElement).appendChild(st);
 
