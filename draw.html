@@ -2003,43 +2003,97 @@
   }
   body.compact-panel .topbar {
     height: auto;
-    min-height: 36px;
-    padding: 4px 6px;
-    gap: 4px;
+    min-height: 32px;
+    padding: 3px 6px;
+    gap: 3px;
     flex-wrap: wrap;
+    align-items: center;
   }
   body.compact-panel .topbar .btn {
-    min-height: 26px;
-    padding: 3px 7px;
-    font-size: 11px;
-    gap: 3px;
-  }
-  body.compact-panel .topbar .seg-group .btn {
     min-height: 24px;
     padding: 2px 6px;
-    font-size: 10.5px;
+    font-size: clamp(9.5px, 1.9vw, 11px);
+    gap: 3px;
   }
-  body.compact-panel .topbar .sep {
+  body.compact-panel .topbar .seg-group {
+    padding: 1px;
+  }
+  body.compact-panel .topbar .seg-group .btn {
+    min-height: 22px;
+    padding: 2px 5px;
+    font-size: clamp(9px, 1.8vw, 10.5px);
+  }
+  body.compact-panel .topbar .sep,
+  body.compact-panel .topbar .spacer {
     display: none;
   }
   body.compact-panel #btnBackToScript,
-  body.compact-panel #btnProjectIO {
+  body.compact-panel #btnProjectIO,
+  body.compact-panel #btnToggleSidebar {
     display: none !important;
   }
   body.compact-panel .pm-toolbar {
-    height: 50px;
-    padding: 0 6px;
-    gap: 6px;
+    height: auto;
+    min-height: 0;
+    padding: 4px 6px;
+    row-gap: 4px;
+    column-gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    align-items: center;
+    overflow: visible;
   }
   body.compact-panel .pm-group,
   body.compact-panel .pm-center-group {
-    gap: 4px;
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: 3px;
+    column-gap: 3px;
+    flex-shrink: 1;
   }
   body.compact-panel .pm-tool {
-    padding: 2px 4px;
+    padding: 2px 3px;
+    gap: 2px;
+  }
+  body.compact-panel .pm-tool-icon {
+    width: clamp(24px, 5vw, 30px);
+    height: clamp(22px, 4.4vw, 26px);
+  }
+  body.compact-panel .pm-tool-icon svg {
+    width: 15px;
+    height: 15px;
   }
   body.compact-panel .pm-tool-lbl {
-    font-size: 9px;
+    font-size: clamp(8px, 1.5vw, 9.5px);
+  }
+  body.compact-panel .pm-scale-wrap {
+    padding: 1px 2px;
+    gap: 2px;
+  }
+  body.compact-panel .pm-scale-select {
+    height: 24px;
+    font-size: 10.5px;
+    padding: 0 4px;
+  }
+  body.compact-panel .pm-seg-cluster {
+    border-left: none;
+    margin-left: 0;
+    padding: 0;
+    gap: 2px;
+  }
+  body.compact-panel .pm-seg-row {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  body.compact-panel .pm-seg-btn {
+    width: 24px;
+    height: 24px;
+    padding: 2px;
+  }
+  body.compact-panel .pm-seg-btn svg {
+    width: 15px;
+    height: 15px;
   }
   body.compact-panel .workspace {
     flex: 1;
