@@ -2119,6 +2119,61 @@
     box-shadow: none;
     pointer-events: none;
   }
+  body.compact-panel .mode-hint {
+    max-width: calc(100% - 16px);
+    padding: 4px 10px;
+    font-size: 11px;
+    gap: 6px;
+    flex-wrap: wrap;
+    white-space: normal;
+    justify-content: center;
+    border-radius: 12px;
+  }
+  body.compact-panel .inspector-bar {
+    min-height: 0;
+    padding: 4px 6px;
+    gap: 4px;
+  }
+  body.compact-panel .inspector-row {
+    gap: 4px 6px;
+    min-height: 24px;
+  }
+  body.compact-panel .inspector-bar .sep {
+    height: 16px;
+  }
+  body.compact-panel .inspector-bar .insp-group {
+    gap: 4px;
+  }
+  body.compact-panel .inspector-bar .insp-label {
+    font-size: clamp(9.5px, 1.8vw, 11px);
+  }
+  body.compact-panel .inspector-bar .color-dot {
+    width: 18px;
+    height: 18px;
+  }
+  body.compact-panel .inspector-bar .field-input,
+  body.compact-panel .inspector-bar select.field-input {
+    height: 24px !important;
+    padding: 1px 5px;
+    font-size: clamp(9.5px, 1.8vw, 11px);
+  }
+  body.compact-panel .inspector-bar #inpSelLabel {
+    width: 72px !important;
+  }
+  body.compact-panel .inspector-bar .btn.sm {
+    min-height: 24px;
+    padding: 2px 6px;
+    font-size: clamp(9.5px, 1.8vw, 11px);
+  }
+  body.compact-panel .inspector-quick-row {
+    display: none;
+    min-height: 0;
+    padding-top: 4px;
+    gap: 3px;
+  }
+  body.compact-panel .inspector-quick-row.visible {
+    display: flex;
+  }
 </style>
 <style id="dynamicPageStyle">@page { size: A4 landscape; margin: 7mm; }</style>
 <!-- Firebase SDK v10 (compat) for Real-time Team Collaboration -->
@@ -2525,15 +2580,15 @@
             <span class="insp-label">形:</span>
             <select class="field-input" id="selPlayerShape" style="height:28px;">
               <option value="circle">○ 丸</option>
-              <option value="filledCircle">● 塗り丸</option>
-              <option value="squareX">☒ バツ四角 (C)</option>
+              <option value="filledCircle">● 塗丸</option>
+              <option value="squareX">☒ C</option>
               <option value="square">□ 四角</option>
               <option value="triangle">△ 三角</option>
-              <option value="text">文字のみ</option>
+              <option value="text">文字</option>
             </select>
           </div>
           <div class="insp-group" id="propZoneGroup" style="display:none;">
-            <span class="insp-label">Box形:</span>
+            <span class="insp-label">Box:</span>
             <select class="field-input" id="selZoneShape" style="height:28px;">
               <option value="rect" selected>□ 四角</option>
               <option value="ellipse">◯ 楕円</option>
@@ -2543,7 +2598,7 @@
               <option value="dashed">点線</option>
             </select>
             <select class="field-input" id="selZoneFill" style="height:28px;">
-              <option value="none" selected>塗りなし</option>
+              <option value="none" selected>塗なし</option>
               <option value="tinted">色つき</option>
             </select>
           </div>
@@ -2552,8 +2607,8 @@
             <select class="field-input" id="selLineEnd" style="height:28px;">
               <option value="arrow">矢印</option>
               <option value="none">なし</option>
-              <option value="cupBlock">コの字ブロック</option>
-              <option value="block">Tブロック</option>
+              <option value="cupBlock">コの字</option>
+              <option value="block">T型</option>
             </select>
             <select class="field-input" id="selLineSegTarget" style="height:28px;display:none;" title="線種を変更する区間">
               <option value="all">全区間</option>
@@ -2562,13 +2617,13 @@
               <option value="solid">実線</option>
               <option value="dashed">破線</option>
               <option value="zigzag">波線</option>
-              <option value="loop">ループ線</option>
+              <option value="loop">ループ</option>
             </select>
-            <button class="btn sm" id="btnToggleCurved" title="直線／滑らかな曲線を切替">曲線</button>
-            <button class="btn sm primary" id="btnExtendCurve" title="この線の先端からそのまま滑らかな曲線を続ける">＋曲線で続ける</button>
-            <button class="btn sm" id="btnPopVertex" title="折れ線の最後の角を1つ戻す">1点戻す</button>
+            <button class="btn sm" id="btnToggleCurved" title="直線／曲線を切替">曲線</button>
+            <button class="btn sm primary" id="btnExtendCurve" title="先端から曲線を続ける">＋曲線</button>
+            <button class="btn sm" id="btnPopVertex" title="最後の角を1点戻す">1点戻す</button>
           </div>
-          <button class="btn sm" id="btnTogglePrimary" style="display:none;" title="キー選手・メイルートを赤色強調">★赤強調</button>
+          <button class="btn sm" id="btnTogglePrimary" style="display:none;" title="赤色強調">★強調</button>
           <button class="btn sm" id="btnClearPlayerRoutes" style="display:none;" title="この選手に繋がっている線のみ消去">線消去</button>
           <button class="btn sm" id="btnDuplicateSel" title="選択物を複製 (Ctrl+Shift+D)">複製</button>
           <button class="btn sm danger" id="btnDeleteSel" title="選択物を削除 (Delete)">削除</button>
@@ -7117,31 +7172,31 @@
       btnUndoPt.style.display = segs >= 1 ? 'inline-flex' : 'none';
       btnCan.style.display = 'inline-flex';
       txt.textContent = segs >= 1
-        ? `描画中 (${segs}本目確定) — クリックで折れ線追加 / 右クリック・Spaceで完了`
+        ? `描画中 (${segs}本) — クリック追加 / 右クリック・Spaceで完了`
         : (lineDraft.isCurvedSeg
-          ? '曲線描画中 — 次の点をクリック（右クリック／Escで中止）'
-          : '直線描画中 — 次の点をクリック（右クリック／Escで中止）');
+          ? '曲線描画 — 次の点をクリック (Esc中止)'
+          : '直線描画 — 次の点をクリック (Esc中止)');
     } else if (activePlacement) {
       hint.classList.add('visible');
       btnFin.style.display = 'none';
       btnCurv.style.display = 'none';
       btnUndoPt.style.display = 'none';
       btnCan.style.display = 'none';
-      txt.textContent = `フィールドをクリックして「${activePlacement.label || activePlacement.shape}」を配置（1回置くと自動でSelectに戻ります／Shift+クリックで連続配置）`;
+      txt.textContent = `「${activePlacement.label || activePlacement.shape}」を配置 (Shift+クリックで連続)`;
     } else if (['plain', 'arrow', 'dashed', 'block', 'zigzag', 'loop', 'curve'].includes(activeTool)) {
       hint.classList.add('visible');
       btnFin.style.display = 'none';
       btnCurv.style.display = 'none';
       btnUndoPt.style.display = 'none';
       btnCan.style.display = 'none';
-      txt.textContent = '選手・空白をクリックして開始 → クリック連打で折れ線／曲線 → 右クリックまたはSpaceで完了';
+      txt.textContent = 'クリックで開始 → 右クリック / Spaceで完了';
     } else if (activeTool === 'pen') {
       hint.classList.add('visible');
       btnFin.style.display = 'none';
       btnCurv.style.display = 'none';
       btnUndoPt.style.display = 'none';
       btnCan.style.display = 'none';
-      txt.textContent = '手書きペン: ドラッグで自由に描くと、離した瞬間に自動で綺麗な直線・折れ線・曲線に補正されます';
+      txt.textContent = 'ドラッグで手書き（離すと自動補正）';
     } else if (activeTool === 'readnum') {
       hint.classList.add('visible');
       btnFin.style.display = 'none';
@@ -7149,14 +7204,14 @@
       btnUndoPt.style.display = 'none';
       btnCan.style.display = 'none';
       const nextNum = getNextReadNumber(getCard());
-      txt.textContent = `リード番号配置: クリックで赤「${nextNum}」を配置（連続配置可／右クリックで終了）`;
+      txt.textContent = `赤「${nextNum}」を配置 (右クリックで終了)`;
     } else if (activeTool === 'zone') {
       hint.classList.add('visible');
       btnFin.style.display = 'none';
       btnCurv.style.display = 'none';
       btnUndoPt.style.display = 'none';
       btnCan.style.display = 'none';
-      txt.textContent = 'ドラッグでボックスを作成（下のバーで「□四角 / ◯楕円」「実線 / 点線」を切替）';
+      txt.textContent = 'ドラッグでBox作成';
     } else {
       hint.classList.remove('visible');
       btnFin.style.display = 'none';
@@ -10042,12 +10097,13 @@
     syncSidebarToggleBtn();
 
     if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => {
+        if (viewScaleMode === 'fit') fitFieldSvg();
+      });
       const stageEl = document.querySelector('.stage-wrap');
-      if (stageEl) {
-        new ResizeObserver(() => {
-          if (viewScaleMode === 'fit') fitFieldSvg();
-        }).observe(stageEl);
-      }
+      const contEl = document.getElementById('canvasContainer');
+      if (stageEl) ro.observe(stageEl);
+      if (contEl) ro.observe(contEl);
     }
     document.querySelectorAll('.sidebar-tab').forEach(tab => {
       tab.addEventListener('click', () => {
