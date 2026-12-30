@@ -2355,6 +2355,15 @@
         <span class="pm-tool-lbl">1·2·3</span>
       </button>
 
+      <button class="pm-tool" id="btnInsertCadence" title="登録済みのCadenceを絵の中（上・中央）にTextとして配置（移動・編集可）">
+        <span class="pm-tool-icon">
+          <svg width="22" height="20" viewBox="0 0 28 22" fill="none">
+            <text x="14" y="15.5" text-anchor="middle" fill="#b91c1c" font-family="Arial, sans-serif" font-size="10.5" font-weight="900">CAD</text>
+          </svg>
+        </span>
+        <span class="pm-tool-lbl">Cadence</span>
+      </button>
+
       <!-- Line Segments (12 styles) -->
       <div class="pm-seg-cluster">
         <div class="pm-seg-row">
@@ -10213,6 +10222,85 @@
       if (state.currentCardIdx < state.cards.length - 1) selectCard(state.currentCardIdx + 1);
     });
 
+    // Insert Registered Cadence as a normal movable Text element inside the diagram (top-center)
+    async function fetchWorkspaceCadenceTitle() {
+      const extractTitle = ex => {
+        if (!ex) return '';
+        if (Array.isArray(ex.cadencePages)) {
+          for (const pg of ex.cadencePages) {
+            const h = String((pg && pg.headline) || '').replace(/\{(?:blue|red|orange):([\s\S]*?)\}/g, '$1').trim();
+            if (h) return h;
+          }
+        }
+        if (ex.cadence && ex.cadence.headline) {
+          return String(ex.cadence.headline).replace(/\{(?:blue|red|orange):([\s\S]*?)\}/g, '$1').trim();
+        }
+        return '';
+      };
+      try {
+        const wsId = activeWsId || selectedWsId;
+        if (fbDb && cloudUser && wsId) {
+          const wsRef = fbDb.collection('workspaces').doc(wsId);
+          const wsDoc = await wsRef.get();
+          const data = wsDoc.exists ? (wsDoc.data() || {}) : {};
+          if (data.extra) {
+            const t = extractTitle(data.extra);
+            if (t) return t;
+          }
+          if (data.extraMeta && data.extraMeta.chunkCount > 0) {
+            const snaps = await Promise.all(
+              Array.from({ length: data.extraMeta.chunkCount }, (_, i) => wsRef.collection('chunks').doc(`extra_${i}`).get())
+            );
+            const joined = snaps.map(s => (s.exists && s.data() && s.data().data) || '').join('');
+            if (joined) {
+              const t = extractTitle(JSON.parse(joined));
+              if (t) return t;
+            }
+          }
+        }
+      } catch (e) {
+        console.warn('fetchWorkspaceCadenceTitle error:', e);
+      }
+      try {
+        const raw = localStorage.getItem('tb-extra-data');
+        if (raw) {
+          const t = extractTitle(JSON.parse(raw));
+          if (t) return t;
+        }
+      } catch {}
+      return '';
+    }
+
+    document.getElementById('btnInsertCadence')?.addEventListener('click', async () => {
+      const card = getCard();
+      if (!card) return;
+      let cadText = await fetchWorkspaceCadenceTitle();
+      if (!cadText) {
+        const inp = prompt('登録済みのCadenceがありません。配置するCadence文字を入力してください（例: Cadence : Crap Hut）:', 'Cadence : ');
+        if (!inp || !inp.trim()) return;
+        cadText = inp.trim();
+      }
+      pushUndo();
+      const newEl = {
+        id: uid(),
+        type: 'text',
+        side: 'off',
+        x: Math.round(VIEW_W / 2),
+        y: Math.round(FIELD_TOP + 26),
+        text: cadText,
+        color: '#dc2626',
+        size: 20,
+        bold: true
+      };
+      card.elements.push(newEl);
+      selectedIds = new Set([newEl.id]);
+      setTool('select');
+      saveToStorage();
+      renderCanvas();
+      syncInspector();
+      showToast(`「${cadText}」を絵の中へ配置しました（ドラッグで自由に移動できます）`);
+    });
+
 
     // Plan A draft HUD buttons
     document.getElementById('btnFinishPoly').addEventListener('click', () => finishLineDraft(false, false, true));
@@ -11030,6 +11118,18 @@
   let activeHistoryEntry = null;
   let activeHistoryCustomDrawings = {};
   let unsubHistoryDoc = null;
+  const prefetchedHistPromises = new Map();
+
+  function prefetchScriptHistory(wsId, histId) {
+    if (!fbDb || !wsId || !histId) return null;
+    const key = `${wsId}::${histId}`;
+    if (!prefetchedHistPromises.has(key)) {
+      const p = fbDb.collection('workspaces').doc(wsId).collection('history').doc(histId).get()
+        .catch(e => { console.warn('History prefetch error:', e); return null; });
+      prefetchedHistPromises.set(key, p);
+    }
+    return prefetchedHistPromises.get(key);
+  }
 
   let workspacesCache = [];    // [{ id, name, excel, updatedAt }]
   let selectedWsId = null;     // currently highlighted workspace in modal
@@ -11535,18 +11635,6 @@
         g.onerror = () => resolve(null);
       } catch { resolve(null); }
     })).catch(() => null);
-  }
-
-  const prefetchedHistPromises = new Map();
-  function prefetchScriptHistory(wsId, histId) {
-    if (!fbDb || !wsId || !histId) return null;
-    const key = `${wsId}::${histId}`;
-    if (!prefetchedHistPromises.has(key)) {
-      const p = fbDb.collection('workspaces').doc(wsId).collection('history').doc(histId).get()
-        .catch(e => { console.warn('History prefetch error:', e); return null; });
-      prefetchedHistPromises.set(key, p);
-    }
-    return prefetchedHistPromises.get(key);
   }
 
   async function selectWorkspaceInModal(wsId) {
@@ -12310,108 +12398,114 @@
       return;
     }
     if (!fbDb || !cloudUser) { setDeepLinkLoadingOverlay(false); return; }
-    const wsRef = fbDb.collection('workspaces').doc(wsId);
-    const cachedHistPromise = histId ? loadHistoryIdb(wsId, histId) : Promise.resolve(null);
-    const histFetchPromise = histId
-      ? (prefetchScriptHistory(wsId, histId) || wsRef.collection('history').doc(histId).get().catch(e => { console.warn('History fetch error:', e); return null; }))
-      : Promise.resolve(null);
+    try {
+      const wsRef = fbDb.collection('workspaces').doc(wsId);
+      const cachedHistPromise = histId ? loadHistoryIdb(wsId, histId) : Promise.resolve(null);
+      const histFetchPromise = histId
+        ? (prefetchScriptHistory(wsId, histId) || wsRef.collection('history').doc(histId).get().catch(e => { console.warn('History fetch error:', e); return null; }))
+        : Promise.resolve(null);
 
-    if (selectedWsId !== wsId || !unsubDrawingsCol) {
-      selectedWsId = wsId;
-      await attachWorkspaceListeners(wsId);
-    }
-    if (unsubPresenceCol) { unsubPresenceCol(); unsubPresenceCol = null; }
-    if (unsubHistoryDoc) { unsubHistoryDoc(); unsubHistoryDoc = null; }
-    if (presenceTimer) { clearInterval(presenceTimer); presenceTimer = null; }
-
-    activeWsId = wsId;
-    activeWsName = wsName || wsId;
-    activeGameName = gameName || '__script__';
-    activeRoomId = histId ? `${wsId}::hist::${histId}` : `${wsId}::${activeGameName}`;
-    activeRoomName = `${activeWsName} / ${activeGameName}`;
-    selectedWsId = wsId;
-    activeHistoryId = histId || '';
-    activeHistoryEntry = null;
-    activeHistoryCustomDrawings = {};
-
-    localStorage.setItem(CLOUD_WS_KEY, wsId);
-    if (!activeHistoryId && activeGameName !== '__script__') {
-      localStorage.setItem(CLOUD_GAME_KEY, activeGameName);
-    }
-
-    if (activeHistoryId) {
-      const cachedHist = await cachedHistPromise;
-      if (cachedHist) {
-        activeHistoryEntry = { id: activeHistoryId, ...deepClone(cachedHist) };
-        if (cachedHist.customDrawings) {
-          activeHistoryCustomDrawings = deepClone(cachedHist.customDrawings);
-        }
-      } else {
-        const hSnap = await histFetchPromise;
-        if (hSnap && hSnap.exists && hSnap.data()) {
-          const hData = hSnap.data();
-          saveHistoryIdb(wsId, activeHistoryId, hData);
-          activeHistoryEntry = { id: activeHistoryId, ...deepClone(hData) };
-          if (hData.customDrawings) {
-            activeHistoryCustomDrawings = deepClone(hData.customDrawings);
-          }
-        }
+      if (selectedWsId !== wsId || !unsubDrawingsCol) {
+        selectedWsId = wsId;
+        await attachWorkspaceListeners(wsId);
       }
-      unsubHistoryDoc = wsRef.collection('history').doc(activeHistoryId).onSnapshot(snap => {
-        if (!snap.exists || !activeHistoryId) return;
-        const data = snap.data() || {};
-        saveHistoryIdb(wsId, activeHistoryId, data);
-        activeHistoryEntry = { id: activeHistoryId, ...deepClone(data) };
-        if (data._customClientId === CLIENT_ID) return;
-        const nextMap = data.customDrawings || {};
-        const changedIds = new Set();
-        const allKeys = new Set([...Object.keys(activeHistoryCustomDrawings || {}), ...Object.keys(nextMap)]);
-        allKeys.forEach(k => {
-          const prevItem = activeHistoryCustomDrawings && activeHistoryCustomDrawings[k];
-          const nextItem = nextMap[k];
-          if (JSON.stringify(prevItem || null) !== JSON.stringify(nextItem || null)) {
-            changedIds.add(k);
+      if (unsubPresenceCol) { unsubPresenceCol(); unsubPresenceCol = null; }
+      if (unsubHistoryDoc) { unsubHistoryDoc(); unsubHistoryDoc = null; }
+      if (presenceTimer) { clearInterval(presenceTimer); presenceTimer = null; }
+
+      activeWsId = wsId;
+      activeWsName = wsName || wsId;
+      activeGameName = gameName || '__script__';
+      activeRoomId = histId ? `${wsId}::hist::${histId}` : `${wsId}::${activeGameName}`;
+      activeRoomName = `${activeWsName} / ${activeGameName}`;
+      selectedWsId = wsId;
+      activeHistoryId = histId || '';
+      activeHistoryEntry = null;
+      activeHistoryCustomDrawings = {};
+
+      localStorage.setItem(CLOUD_WS_KEY, wsId);
+      if (!activeHistoryId && activeGameName !== '__script__') {
+        localStorage.setItem(CLOUD_GAME_KEY, activeGameName);
+      }
+
+      if (activeHistoryId) {
+        const cachedHist = await cachedHistPromise;
+        if (cachedHist) {
+          activeHistoryEntry = { id: activeHistoryId, ...deepClone(cachedHist) };
+          if (cachedHist.customDrawings) {
+            activeHistoryCustomDrawings = deepClone(cachedHist.customDrawings);
           }
-        });
-        activeHistoryCustomDrawings = deepClone(nextMap);
-        if (changedIds.size > 0) {
-          applyRemoteDrawingsToActiveGame(changedIds);
+        } else {
+          const hSnap = await histFetchPromise;
+          if (hSnap && hSnap.exists && hSnap.data()) {
+            const hData = hSnap.data();
+            saveHistoryIdb(wsId, activeHistoryId, hData);
+            activeHistoryEntry = { id: activeHistoryId, ...deepClone(hData) };
+            if (hData.customDrawings) {
+              activeHistoryCustomDrawings = deepClone(hData.customDrawings);
+            }
+          }
         }
-      }, () => {});
-    }
+        unsubHistoryDoc = wsRef.collection('history').doc(activeHistoryId).onSnapshot(snap => {
+          if (!snap.exists || !activeHistoryId) return;
+          const data = snap.data() || {};
+          saveHistoryIdb(wsId, activeHistoryId, data);
+          activeHistoryEntry = { id: activeHistoryId, ...deepClone(data) };
+          if (data._customClientId === CLIENT_ID) return;
+          const nextMap = data.customDrawings || {};
+          const changedIds = new Set();
+          const allKeys = new Set([...Object.keys(activeHistoryCustomDrawings || {}), ...Object.keys(nextMap)]);
+          allKeys.forEach(k => {
+            const prevItem = activeHistoryCustomDrawings && activeHistoryCustomDrawings[k];
+            const nextItem = nextMap[k];
+            if (JSON.stringify(prevItem || null) !== JSON.stringify(nextItem || null)) {
+              changedIds.add(k);
+            }
+          });
+          activeHistoryCustomDrawings = deepClone(nextMap);
+          if (changedIds.size > 0) {
+            applyRemoteDrawingsToActiveGame(changedIds);
+          }
+        }, () => {});
+      }
 
-    const cards = buildActiveCards();
-    isApplyingRemote = true;
-    state.cards = cards;
-    let targetIdx = 0;
-    if (focusDocId) {
-      const foundId = cards.findIndex(c => c.id === focusDocId);
-      if (foundId >= 0) targetIdx = foundId;
-    }
-    if (targetIdx === 0 && focusSrc) {
-      const normFocus = normalizeDrawingKey(focusSrc);
-      const found = cards.findIndex(c => normalizeDrawingKey(c.src || '') === normFocus || c.id === makeDrawingDocId(focusSrc, 1));
-      if (found >= 0) targetIdx = found;
-    }
-    state.currentCardIdx = targetIdx;
-    lastSyncedCardJson.clear();
-    cards.forEach(c => lastSyncedCardJson.set(c.id, JSON.stringify(stripCardForCloud(c))));
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
-    renderAll();
-    isApplyingRemote = false;
-    setDeepLinkLoadingOverlay(false);
+      const cards = buildActiveCards();
+      isApplyingRemote = true;
+      state.cards = cards;
+      let targetIdx = 0;
+      if (focusDocId) {
+        const foundId = cards.findIndex(c => c.id === focusDocId);
+        if (foundId >= 0) targetIdx = foundId;
+      }
+      if (targetIdx === 0 && focusSrc) {
+        const normFocus = normalizeDrawingKey(focusSrc);
+        const found = cards.findIndex(c => normalizeDrawingKey(c.src || '') === normFocus || c.id === makeDrawingDocId(focusSrc, 1));
+        if (found >= 0) targetIdx = found;
+      }
+      state.currentCardIdx = targetIdx;
+      lastSyncedCardJson.clear();
+      cards.forEach(c => lastSyncedCardJson.set(c.id, JSON.stringify(stripCardForCloud(c))));
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+      renderAll();
+      isApplyingRemote = false;
 
-    // Reuse single workspace presence listener (avoids duplicate presence onSnapshot reads)
-    activePresences = selectedWsPresences.slice();
-    updateCloudPresence(true);
-    presenceTimer = setInterval(() => updateCloudPresence(false), 120000);
+      // Reuse single workspace presence listener (avoids duplicate presence onSnapshot reads)
+      activePresences = selectedWsPresences.slice();
+      updateCloudPresence(true);
+      presenceTimer = setInterval(() => updateCloudPresence(false), 120000);
 
-    updateCloudButtonUI();
-    renderCloudModalState();
-    if (activeHistoryId) {
-      showToast(`📝 スクリプト専用編集（${cards.length}枚）で開きました（元の絵には反映されません）`);
-    } else {
-      showToast(`「${activeWsName} / ${gameName}」（${cards.length}プレー）を開きました`);
+      updateCloudButtonUI();
+      renderCloudModalState();
+      if (activeHistoryId) {
+        showToast(`📝 スクリプト専用編集（${cards.length}枚）で開きました（元の絵には反映されません）`);
+      } else {
+        showToast(`「${activeWsName} / ${gameName}」（${cards.length}プレー）を開きました`);
+      }
+    } catch (err) {
+      console.error('openWorkspaceGame error:', err);
+      showToast('⚠️ データの読み込みに失敗しました: ' + (err.message || err));
+    } finally {
+      setDeepLinkLoadingOverlay(false);
     }
   }
 

@@ -2645,7 +2645,7 @@
         <div class="fbd-status-bar">
           <div id="wtFbdSummary">🎨 図面連動中</div>
           <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn-cadence-toggle" onclick="toggleScriptCadenceDisplay()" style="padding:4px 10px;border-radius:7px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:12px;font-weight:700;cursor:pointer;">📣 Cadence表示: OFF</button>
+            <button type="button" class="btn-cadence-toggle" onclick="applyCadenceTextToDrawings()" style="padding:4px 10px;border-radius:7px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:12px;font-weight:700;cursor:pointer;">📣 絵にCadence追加</button>
             <button type="button" class="btn-reset-link" onclick="document.getElementById('tabDrawApp').click()">🎨 プレー作図 ↗</button>
           </div>
         </div>
@@ -2689,7 +2689,7 @@
         <div class="fbd-status-bar" style="margin-top:16px;">
           <div id="wtBlockFbdSummary">🎨 図面連動中</div>
           <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn-cadence-toggle" onclick="toggleScriptCadenceDisplay()" style="padding:4px 10px;border-radius:7px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:12px;font-weight:700;cursor:pointer;">📣 Cadence表示: OFF</button>
+            <button type="button" class="btn-cadence-toggle" onclick="applyCadenceTextToDrawings()" style="padding:4px 10px;border-radius:7px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:12px;font-weight:700;cursor:pointer;">📣 絵にCadence追加</button>
             <button type="button" class="btn-reset-link" onclick="document.getElementById('tabDrawApp').click()">🎨 プレー作図 ↗</button>
           </div>
         </div>
@@ -2721,7 +2721,7 @@
           <span style="font-size:17px;font-weight:800;color:#0F172A;">練習用スクリプト</span>
         </div>
         <div id="scFbdSummary" style="font-size:12px;">🎨 Draw図面連動</div>
-        <button type="button" class="btn-cadence-toggle" onclick="toggleScriptCadenceDisplay()" style="padding:4px 10px;border-radius:7px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:11.5px;font-weight:700;cursor:pointer;">📣 Cadence表示: OFF</button>
+        <button type="button" class="btn-cadence-toggle" onclick="applyCadenceTextToDrawings()" style="padding:4px 10px;border-radius:7px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:11.5px;font-weight:700;cursor:pointer;">📣 絵にCadence追加</button>
         <button type="button" class="btn-reset-link" onclick="document.getElementById('tabDrawApp').click()" style="font-size:11.5px;">🎨 プレー作図 ↗</button>
       </div>
       <div class="pb-topbar-right">
@@ -4151,12 +4151,11 @@ function buildScriptFor(mode) {
     <div class="sc-actions">
       <button class="sc-btn-primary" id="${dlPdfBtnId}" style="background:#2563EB;" ${pdfStat.totalPages ? "" : "disabled"} title="${pdfStat.totalPages ? "" : "「5. プレー作図」で作図またはFBD取込すると有効になります"}">📑 ${pdfFileLabel}${hasPdf ? ` (${pdfStat.matchedRows}/${script.length}・${pdfStat.totalPages}P)` : "（図面なし）"}</button>
       <button class="sc-btn-primary" id="${copyExcelBtnId}" style="background:#047857;">📋 Excel貼付コピー (C〜I列)</button>
-      <button class="sc-btn-ghost" id="${copyBtnId}">📋 出力表記コピー</button>
       <span style="font-size:12px;color:var(--text-muted);align-self:center;">対象: ${escapeHtml(games)} ・ 相手オフェンス ${pool.length} スナップ ・ シード ${seed}</span>
     </div>
     <div class="sc-table-wrap" style="overflow-x:auto;">
       <table class="sc-table">
-        <thead><tr><th>#</th><th>Situation</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th><th>Src</th><th>出力表記</th></tr></thead>
+        <thead><tr><th>#</th><th>Situation</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th><th>Src</th></tr></thead>
         <tbody>
           ${script.map(r => `
             <tr>
@@ -4168,7 +4167,6 @@ function buildScriptFor(mode) {
               <td class="play">${escapeHtml(r.play)}</td>
               <td><span class="sc-type ${r.type === "Run" ? "run" : "pass"}">${r.type}</span></td>
               <td class="sc-src">${renderSrcCell(r.src)}</td>
-              <td style="font-family:monospace;font-size:12.5px;color:#0F172A;font-weight:600;background:#F8FAFC;user-select:all;">${escapeHtml(r.formatted)}</td>
             </tr>`).join("")}
         </tbody>
       </table>
@@ -4197,16 +4195,19 @@ function buildScriptFor(mode) {
 
   document.getElementById(dlPdfBtnId).onclick = e => downloadScriptPdf(mode, e.currentTarget);
   document.getElementById(copyExcelBtnId).onclick = e => copyExcelPasteTsv(script, e.currentTarget);
-  document.getElementById(copyBtnId).onclick = async e => {
-    const text = script.map(r => r.formatted).join("\n");
-    try {
-      await navigator.clipboard.writeText(text);
-      e.target.textContent = "✅ コピーしました";
-      setTimeout(() => { e.target.textContent = "📋 出力表記をまとめてコピー"; }, 2000);
-    } catch (err) {
-      prompt("出力表記一覧", text);
-    }
-  };
+  const copyFmtEl = document.getElementById(copyBtnId);
+  if (copyFmtEl) {
+    copyFmtEl.onclick = async e => {
+      const text = script.map(r => r.formatted).join("\n");
+      try {
+        await navigator.clipboard.writeText(text);
+        e.target.textContent = "✅ コピーしました";
+        setTimeout(() => { e.target.textContent = "📋 出力表記コピー"; }, 2000);
+      } catch (err) {
+        prompt("出力表記一覧", text);
+      }
+    };
+  }
 }
 
 function downloadScriptXlsx() {
@@ -5654,7 +5655,7 @@ function renderPracticeScript() {
 
   const tableHtml = isSplit
     ? `<table class="sc-table" style="font-size:12.5px;">
-        <thead><tr><th>#</th><th>Depth</th><th>操作</th><th>Type</th><th>出力表記</th></tr></thead>
+        <thead><tr><th>#</th><th>Depth</th><th>操作</th><th>Type</th><th>Play / Src</th></tr></thead>
         <tbody>
           ${rows.map((r, i) => `
             <tr>
@@ -5668,12 +5669,12 @@ function renderPracticeScript() {
                 </span>
               </td>
               <td>${r.type ? `<span class="sc-type ${r.type === "Run" ? "run" : "pass"}">${r.type}</span>` : dash}</td>
-              <td style="font-family:monospace;font-size:12px;color:#0F172A;font-weight:600;background:#F8FAFC;user-select:all;">${escapeHtml(r.formatted)}</td>
+              <td><div style="font-weight:700;color:#0F172A;">${escapeHtml(r.formation ? `${r.formation} / ${r.play}` : r.play)}</div><div class="sc-src" style="font-size:11.5px;margin-top:2px;">${renderSrcCell(r.src)}</div></td>
             </tr>`).join("")}
         </tbody>
       </table>`
     : `<table class="sc-table">
-        <thead><tr><th>#</th><th>Depth</th><th>操作</th><th>Ball On</th><th>D&amp;D</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th><th>Src</th><th>出力表記</th></tr></thead>
+        <thead><tr><th>#</th><th>Depth</th><th>操作</th><th>Ball On</th><th>D&amp;D</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th><th>Src</th></tr></thead>
         <tbody>
           ${rows.map((r, i) => `
             <tr>
@@ -5694,7 +5695,6 @@ function renderPracticeScript() {
               <td class="play">${escapeHtml(r.play)}</td>
               <td>${r.type ? `<span class="sc-type ${r.type === "Run" ? "run" : "pass"}">${r.type}</span>` : dash}</td>
               <td class="sc-src">${renderSrcCell(r.src)}</td>
-              <td style="font-family:monospace;font-size:12.5px;color:#0F172A;font-weight:600;background:#F8FAFC;user-select:all;">${escapeHtml(r.formatted)}</td>
             </tr>`).join("")}
         </tbody>
       </table>`;
@@ -5726,7 +5726,6 @@ function renderPracticeScript() {
       <div class="sc-actions" style="margin-bottom:10px;">
         <button class="sc-btn-primary" id="scDlPdf" style="background:#2563EB;padding:7px 12px;font-size:12.5px;" ${pdfStat.totalPages ? "" : "disabled"} title="${pdfStat.totalPages ? "" : "「5. プレー作図」で作図またはFBD取込すると有効になります"}">📑 script.pdf${hasPdf ? ` (${pdfStat.matchedRows}/${rows.length}・${pdfStat.totalPages}P)` : "（図面なし）"}</button>
         <button class="sc-btn-primary" id="scCopyExcelTsv" style="background:#047857;padding:7px 12px;font-size:12.5px;">📋 Excel貼付コピー (C〜I列)</button>
-        <button class="sc-btn-ghost" id="scCopyFormatted" style="padding:7px 12px;font-size:12.5px;">📋 出力表記コピー</button>
         <button class="sc-btn-ghost" id="scClearBtn" style="color:#DC2626;margin-left:auto;padding:7px 12px;font-size:12.5px;">🗑 すべてクリア</button>
       </div>
       <div class="sc-table-wrap pb-script-scroll" style="overflow:auto;">
@@ -5759,7 +5758,8 @@ function renderPracticeScript() {
   document.getElementById("scDlPdf").onclick = e => downloadScriptPdf("practice", e.currentTarget);
   document.getElementById("scClearBtn").onclick = () => pbClearAll();
   document.getElementById("scCopyExcelTsv").onclick = e => copyExcelPasteTsv(rows, e.currentTarget);
-  document.getElementById("scCopyFormatted").onclick = async e => {
+  const scCopyFmtBtn = document.getElementById("scCopyFormatted");
+  if (scCopyFmtBtn) scCopyFmtBtn.onclick = async e => {
     const text = rows.map(r => r.formatted).join("\n");
     try {
       await navigator.clipboard.writeText(text);
@@ -6172,13 +6172,12 @@ function renderPracticeHistory() {
                 <button type="button" class="sc-btn-ghost" style="padding:4px 10px;font-size:12px;color:#1D4ED8;border-color:#93C5FD;background:#EFF6FF;" onclick="pbEditHistory('${escapeJs(e.id)}')">✏️ 編集</button>
                 <button type="button" class="sc-btn-primary" style="background:#047857;padding:4px 10px;font-size:12px;" onclick="pbCopyHistoryExcel('${escapeJs(e.id)}', this)">📋 Excel貼付</button>
                 <button type="button" class="sc-btn-primary" style="background:#2563EB;padding:4px 10px;font-size:12px;" onclick="pbDownloadHistoryPdf('${escapeJs(e.id)}', this)">📑 PDF</button>
-                <button type="button" class="sc-btn-ghost" style="padding:4px 10px;font-size:12px;" onclick="pbCopyHistory('${escapeJs(e.id)}', this)">📋 出力表記</button>
                 <button type="button" class="sc-btn-ghost" style="padding:4px 10px;font-size:12px;color:#DC2626;" onclick="pbDeleteHistory('${escapeJs(e.id)}')">🗑 削除</button>
               </div>
             </summary>
             <div class="pb-hist-body">
               <table class="sc-table">
-                <thead><tr><th>#</th><th>Depth</th><th>Ball On</th><th>D&amp;D</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th><th>出力表記</th></tr></thead>
+                <thead><tr><th>#</th><th>Depth</th><th>Ball On</th><th>D&amp;D</th><th>Hash</th><th>Personnel</th><th>Formation</th><th>Play</th><th>Type</th><th>Src</th></tr></thead>
                 <tbody>
                   ${e.rows.map((r, ri) => {
                     const dp = r.depth || (Math.floor(ri / 4) % 2 === 0 ? "1st" : "2nd");
@@ -6193,9 +6192,9 @@ function renderPracticeHistory() {
                     const hasCustom = !!(e.customDrawings && histCards.some(lc => e.customDrawings[lc.id]));
                     const pdfPages = typeof matchPdfPages === "function" ? matchPdfPages(srcKey) : [];
                     const customBadge = hasCustom ? `<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#DBEAFE;color:#1D4ED8;font-size:10.5px;font-weight:700;vertical-align:middle;">📝 編集済</span>` : "";
-                    const formattedCell = (hasDraw || pdfPages.length > 0)
-                      ? `<button type="button" class="pb-src-link" style="font-size:12px;" onclick="openPdfModal('${escapeJs(srcKey)}', '${escapeJs(e.id)}', { rowIdx: ${ri} })" title="${hasDraw ? "クリックしてこのスクリプト専用の絵を表示・編集（元の絵には影響しません）" : `クリックしてプレー図を表示（${pdfPages.length}ページ）`}">${escapeHtml(r.formatted)}</button>${customBadge}`
-                      : `${escapeHtml(r.formatted)}`;
+                    const srcCellHtml = (hasDraw || pdfPages.length > 0)
+                      ? `<button type="button" class="pb-src-link" style="font-size:12px;" onclick="openPdfModal('${escapeJs(srcKey)}', '${escapeJs(e.id)}', { rowIdx: ${ri} })" title="${hasDraw ? "クリックしてこのスクリプト専用の絵を表示・編集（元の絵には影響しません）" : `クリックしてプレー図を表示（${pdfPages.length}ページ）`}">${escapeHtml(srcKey)}</button>${customBadge}`
+                      : `${escapeHtml(srcKey)}`;
                     return `
                     <tr class="pb-hist-row" data-hist-id="${escapeHtml(e.id)}" data-row-idx="${ri}">
                       <td class="num"><span class="pb-drag-handle" style="font-size:12px;margin-right:2px;" title="ドラッグして順番を変更">⋮⋮</span>${r.no}</td>
@@ -6207,7 +6206,7 @@ function renderPracticeHistory() {
                       <td>${r.formation ? escapeHtml(r.formation) : dash}${r.shift ? `<span class="sc-motion" style="color:#0369A1;">Shift: ${escapeHtml(r.shift)}</span>` : ""}${r.motion ? `<span class="sc-motion">Motion: ${escapeHtml(r.motion)}</span>` : ""}</td>
                       <td class="play">${escapeHtml(r.play)}</td>
                       <td>${r.type ? `<span class="sc-type ${r.type === "Run" ? "run" : "pass"}">${r.type}</span>` : dash}</td>
-                      <td style="font-family:monospace;font-size:12px;color:#0F172A;font-weight:600;background:#F8FAFC;${(hasDraw || pdfPages.length) ? "" : "user-select:all;"}">${formattedCell}</td>
+                      <td class="sc-src">${srcCellHtml}</td>
                     </tr>`;
                   }).join("")}
                 </tbody>
@@ -9438,54 +9437,94 @@ window.pbOpenHistoryDraw = function(histId) {
 const _SCOUT_SVG_CACHE = new Map();
 const _SCOUT_SVG_CACHE_MAX = 250;
 
-const SCRIPT_CADENCE_STORAGE_KEY = "scout_script_show_cadence_v1";
-let SCRIPT_SHOW_CADENCE = false;
-try { SCRIPT_SHOW_CADENCE = localStorage.getItem(SCRIPT_CADENCE_STORAGE_KEY) === "1"; } catch (_) {}
-
-function getActiveScriptCadenceText() {
-  if (!SCRIPT_SHOW_CADENCE) return "";
-  if (typeof window.getRegisteredCadenceTitle === "function") {
-    return window.getRegisteredCadenceTitle();
-  }
-  return "";
-}
-
 window.syncScriptCadenceButtons = function () {
   const title = typeof window.getRegisteredCadenceTitle === "function" ? window.getRegisteredCadenceTitle() : "";
-  const active = !!(SCRIPT_SHOW_CADENCE && title);
   document.querySelectorAll(".btn-cadence-toggle").forEach(btn => {
-    if (active) {
-      btn.textContent = `📣 Cadence表示: ON（${title}）`;
-      btn.style.background = "#FEF2F2";
-      btn.style.borderColor = "#EF4444";
-      btn.style.color = "#B91C1C";
-    } else {
-      btn.textContent = title ? "📣 Cadence表示: OFF" : "📣 Cadence表示: OFF（未登録）";
-      btn.style.background = "#F8FAFC";
-      btn.style.borderColor = "#CBD5E1";
-      btn.style.color = "#334155";
-    }
+    btn.textContent = title ? `📣 全絵にCadence追加（${title}）` : "📣 全絵にCadence追加（未登録）";
+    btn.style.background = title ? "#EFF6FF" : "#F8FAFC";
+    btn.style.borderColor = title ? "#93C5FD" : "#CBD5E1";
+    btn.style.color = title ? "#1D4ED8" : "#334155";
   });
 };
 
-window.toggleScriptCadenceDisplay = function () {
+window.applyCadenceTextToDrawings = async function () {
   const title = typeof window.getRegisteredCadenceTitle === "function" ? window.getRegisteredCadenceTitle() : "";
-  if (!SCRIPT_SHOW_CADENCE && !title) {
+  if (!title) {
     if (confirm("Cadence がまだ登録されていません。\n今すぐ Cadence の作成画面を開きますか？")) {
       if (typeof window.openExtraEditorModal === "function") window.openExtraEditorModal("cadence");
     }
     return;
   }
-  SCRIPT_SHOW_CADENCE = !SCRIPT_SHOW_CADENCE;
-  try { localStorage.setItem(SCRIPT_CADENCE_STORAGE_KEY, SCRIPT_SHOW_CADENCE ? "1" : "0"); } catch (_) {}
-  window.syncScriptCadenceButtons();
+  if (!isCloudActive() || !CLOUD_STATE.wsId) {
+    alert("クラウドへのログインが必要です。");
+    return;
+  }
+  const drawings = (typeof DRAWING_STORE !== "undefined" && Array.isArray(DRAWING_STORE.list)) ? DRAWING_STORE.list : [];
+  if (!drawings.length) {
+    alert("この対戦校にはまだ作図データがありません。");
+    return;
+  }
+  const alreadyCount = drawings.filter(c => Array.isArray(c.elements) && c.elements.some(el => el && el.type === "text" && el.isCadenceText)).length;
+  if (alreadyCount > 0) {
+    const mode = confirm(`すでに ${alreadyCount} 枚の絵に Cadence が入っています。\n\n「OK」→ 最新の「${title}」で全絵へ追加・更新する\n「キャンセル」→ 全絵から Cadence テキストを削除するか選ぶ`);
+    if (!mode) {
+      if (!confirm(`全絵から Cadence テキストを削除しますか？`)) return;
+      const wsRef = CLOUD_STATE.db.collection("workspaces").doc(CLOUD_STATE.wsId);
+      const now = Date.now();
+      const targets = drawings.filter(c => c.id && Array.isArray(c.elements) && c.elements.some(el => el && el.type === "text" && el.isCadenceText));
+      for (let i = 0; i < targets.length; i += 350) {
+        const batch = CLOUD_STATE.db.batch();
+        targets.slice(i, i + 350).forEach(c => {
+          const nextEls = c.elements.filter(el => !(el && el.type === "text" && el.isCadenceText));
+          c.elements = nextEls;
+          batch.update(wsRef.collection("drawings").doc(c.id), { elements: nextEls, _updatedAt: now });
+        });
+        await batch.commit();
+      }
+      _SCOUT_SVG_CACHE.clear();
+      alert(`${targets.length} 枚の絵から Cadence を削除しました。`);
+      return;
+    }
+  } else {
+    if (!confirm(`この対戦校の全 ${drawings.length} 枚の絵の中（上・中央）に\n「${title}」を移動可能なテキストとして追加しますか？\n（※ScoutDraw上でドラッグ移動・編集・削除できます）`)) return;
+  }
+  const wsRef = CLOUD_STATE.db.collection("workspaces").doc(CLOUD_STATE.wsId);
+  const now = Date.now();
+  const validCards = drawings.filter(c => c && c.id);
+  for (let i = 0; i < validCards.length; i += 350) {
+    const batch = CLOUD_STATE.db.batch();
+    validCards.slice(i, i + 350).forEach(c => {
+      const els = Array.isArray(c.elements) ? c.elements.slice() : [];
+      const existing = els.find(el => el && el.type === "text" && el.isCadenceText);
+      if (existing) {
+        existing.text = title;
+      } else {
+        els.push({
+          id: "cad_" + Math.random().toString(36).slice(2, 10),
+          type: "text",
+          side: "off",
+          x: 594,
+          y: 99,
+          text: title,
+          color: "#dc2626",
+          size: 20,
+          bold: true,
+          isCadenceText: true
+        });
+      }
+      c.elements = els;
+      batch.update(wsRef.collection("drawings").doc(c.id), { elements: els, _updatedAt: now });
+    });
+    await batch.commit();
+  }
+  _SCOUT_SVG_CACHE.clear();
+  alert(`✅ ${validCards.length} 枚の絵の中（上・中央）に「${title}」を追加しました！\nScoutDraw 上で自由に移動・編集できます。`);
 };
 
 function renderScoutDrawingSvg(card, titleOverride = "") {
-  const cadenceBannerText = getActiveScriptCadenceText();
   let _svgCacheKey = null;
   try {
-    _svgCacheKey = JSON.stringify({ t: titleOverride || "", cad: cadenceBannerText, r: Array.isArray(RAW_DATA) ? RAW_DATA.length : 0, c: card });
+    _svgCacheKey = JSON.stringify({ t: titleOverride || "", r: Array.isArray(RAW_DATA) ? RAW_DATA.length : 0, c: card });
     const hit = _SCOUT_SVG_CACHE.get(_svgCacheKey);
     if (hit) {
       // Refresh LRU order
@@ -9498,7 +9537,6 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
   }
   const SVG_NS = "http://www.w3.org/2000/svg";
   const VIEW_W = 1188, VIEW_H = 840;
-  const CAD_TOP_PAD = cadenceBannerText ? 42 : 0;
   const FIELD_LEFT = 116.34, FIELD_RIGHT = 1071.66, FIELD_W = 955.32;
   const FIELD_TOP = 72.87, FIELD_BOTTOM = 793.95, FIELD_H = 721.08;
   const FIELD_BOX_BOTTOM = 704.20, FIELD_BOX_H = FIELD_BOX_BOTTOM - FIELD_TOP;
@@ -9515,21 +9553,8 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
     return el;
   };
 
-  const svg = elSvg("svg", { viewBox: `0 ${-CAD_TOP_PAD} ${VIEW_W} ${VIEW_H + CAD_TOP_PAD}`, xmlns: SVG_NS });
-  elSvg("rect", { x: 0, y: -CAD_TOP_PAD, width: VIEW_W, height: VIEW_H + CAD_TOP_PAD, fill: "#ffffff" }, svg);
-  if (cadenceBannerText) {
-    const cadEl = elSvg("text", {
-      x: VIEW_W / 2,
-      y: -11,
-      fill: "#B91C1C",
-      "font-size": 24,
-      "font-weight": 900,
-      "font-family": 'Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif',
-      "text-anchor": "middle",
-      "dominant-baseline": "alphabetic"
-    }, svg);
-    cadEl.textContent = cadenceBannerText;
-  }
+  const svg = elSvg("svg", { viewBox: `0 0 ${VIEW_W} ${VIEW_H}`, xmlns: SVG_NS });
+  elSvg("rect", { x: 0, y: 0, width: VIEW_W, height: VIEW_H, fill: "#ffffff" }, svg);
 
   // 1. Field background (Normal / Red Zone)
   const fieldLayer = elSvg("g", {}, svg);
