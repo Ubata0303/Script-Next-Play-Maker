@@ -16,7 +16,7 @@
   <script async src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" onload="if(typeof pdfjsLib!=='undefined'){pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';if(typeof PDF_STORE!=='undefined'&&Array.isArray(PDF_STORE.files)){PDF_STORE.files.forEach(function(e){if(e&&e.error==='PDF.js未読込'&&typeof indexPdfFile==='function')indexPdfFile(e);});}}"></script>
   <script async src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
   <script defer src="scouting-extra.js"></script>
-  <script defer src="master-report.js?v=20261230"></script>
+  <script defer src="master-report.js?v=20261230b"></script>
   <style>
     :root {
       --bg: #F8FAFC;
@@ -2366,8 +2366,11 @@
       <!-- Step B: Member List & Cadence PDF Drop Zone -->
       <div style="margin-top:24px;padding-top:20px;border-top:1px solid #E2E8F0;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
-          <div style="font-size:13px;font-weight:800;color:#0F172A;">📄 Member List / Cadence PDF</div>
-          <span style="font-size:11.5px;color:#64748B;">OFF・4th Down・Cadence・背番号色を自動抽出</span>
+          <div style="font-size:13px;font-weight:800;color:#0F172A;">📄 Member List / Cadence</div>
+          <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:11.5px;color:#64748B;">PDF自動抽出 or サイト上で直接作成</span>
+            <button type="button" id="btnOpenExtraEditorImport" onclick="openExtraEditorModal('member')" style="border:1px solid #93C5FD;background:#EFF6FF;color:#1D4ED8;border-radius:7px;padding:4px 10px;font-size:11.5px;font-weight:800;cursor:pointer;">✏️ サイト上で作成・編集</button>
+          </div>
         </div>
         <div class="drop-zone" id="extraPdfDropZone" style="margin-top:6px;padding:22px 18px;">
           <div class="drop-icon" style="font-size:28px;">📑</div>
@@ -2425,6 +2428,7 @@
           <div id="masterTargetGamesBox" style="display:inline-flex;gap:5px;flex-wrap:wrap;align-items:center;"></div>
         </div>
         <div id="masterPublishActions" style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;flex-shrink:0;">
+          <button type="button" id="btnOpenExtraEditorReport" onclick="openExtraEditorModal('member')" style="padding:6px 11px;border-radius:8px;border:1px solid #93C5FD;background:#EFF6FF;color:#1D4ED8;font-size:12px;font-weight:800;cursor:pointer;">✏️ Member/Cadence編集</button>
           <button type="button" class="master-publish-btn" id="btnMasterPublish" onclick="openMobilePublishModal()">📱 スマホ配信</button>
         </div>
       </div>
@@ -2643,7 +2647,10 @@
         </div>
         <div class="fbd-status-bar">
           <div id="wtFbdSummary">🎨 図面連動中</div>
-          <button type="button" class="btn-reset-link" onclick="document.getElementById('tabDrawApp').click()">🎨 プレー作図 ↗</button>
+          <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn-cadence-toggle" onclick="toggleScriptCadenceDisplay()" style="padding:4px 10px;border-radius:7px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:12px;font-weight:700;cursor:pointer;">📣 Cadence表示: OFF</button>
+            <button type="button" class="btn-reset-link" onclick="document.getElementById('tabDrawApp').click()">🎨 プレー作図 ↗</button>
+          </div>
         </div>
       </div>
 
@@ -2684,7 +2691,10 @@
 
         <div class="fbd-status-bar" style="margin-top:16px;">
           <div id="wtBlockFbdSummary">🎨 図面連動中</div>
-          <button type="button" class="btn-reset-link" onclick="document.getElementById('tabDrawApp').click()">🎨 プレー作図 ↗</button>
+          <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn-cadence-toggle" onclick="toggleScriptCadenceDisplay()" style="padding:4px 10px;border-radius:7px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:12px;font-weight:700;cursor:pointer;">📣 Cadence表示: OFF</button>
+            <button type="button" class="btn-reset-link" onclick="document.getElementById('tabDrawApp').click()">🎨 プレー作図 ↗</button>
+          </div>
         </div>
       </div>
 
@@ -2714,6 +2724,7 @@
           <span style="font-size:17px;font-weight:800;color:#0F172A;">練習用スクリプト</span>
         </div>
         <div id="scFbdSummary" style="font-size:12px;">🎨 Draw図面連動</div>
+        <button type="button" class="btn-cadence-toggle" onclick="toggleScriptCadenceDisplay()" style="padding:4px 10px;border-radius:7px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:11.5px;font-weight:700;cursor:pointer;">📣 Cadence表示: OFF</button>
         <button type="button" class="btn-reset-link" onclick="document.getElementById('tabDrawApp').click()" style="font-size:11.5px;">🎨 プレー作図 ↗</button>
       </div>
       <div class="pb-topbar-right">
@@ -9430,10 +9441,54 @@ window.pbOpenHistoryDraw = function(histId) {
 const _SCOUT_SVG_CACHE = new Map();
 const _SCOUT_SVG_CACHE_MAX = 250;
 
+const SCRIPT_CADENCE_STORAGE_KEY = "scout_script_show_cadence_v1";
+let SCRIPT_SHOW_CADENCE = false;
+try { SCRIPT_SHOW_CADENCE = localStorage.getItem(SCRIPT_CADENCE_STORAGE_KEY) === "1"; } catch (_) {}
+
+function getActiveScriptCadenceText() {
+  if (!SCRIPT_SHOW_CADENCE) return "";
+  if (typeof window.getRegisteredCadenceTitle === "function") {
+    return window.getRegisteredCadenceTitle();
+  }
+  return "";
+}
+
+window.syncScriptCadenceButtons = function () {
+  const title = typeof window.getRegisteredCadenceTitle === "function" ? window.getRegisteredCadenceTitle() : "";
+  const active = !!(SCRIPT_SHOW_CADENCE && title);
+  document.querySelectorAll(".btn-cadence-toggle").forEach(btn => {
+    if (active) {
+      btn.textContent = `📣 Cadence表示: ON（${title}）`;
+      btn.style.background = "#FEF2F2";
+      btn.style.borderColor = "#EF4444";
+      btn.style.color = "#B91C1C";
+    } else {
+      btn.textContent = title ? "📣 Cadence表示: OFF" : "📣 Cadence表示: OFF（未登録）";
+      btn.style.background = "#F8FAFC";
+      btn.style.borderColor = "#CBD5E1";
+      btn.style.color = "#334155";
+    }
+  });
+};
+
+window.toggleScriptCadenceDisplay = function () {
+  const title = typeof window.getRegisteredCadenceTitle === "function" ? window.getRegisteredCadenceTitle() : "";
+  if (!SCRIPT_SHOW_CADENCE && !title) {
+    if (confirm("Cadence がまだ登録されていません。\n今すぐ Cadence の作成画面を開きますか？")) {
+      if (typeof window.openExtraEditorModal === "function") window.openExtraEditorModal("cadence");
+    }
+    return;
+  }
+  SCRIPT_SHOW_CADENCE = !SCRIPT_SHOW_CADENCE;
+  try { localStorage.setItem(SCRIPT_CADENCE_STORAGE_KEY, SCRIPT_SHOW_CADENCE ? "1" : "0"); } catch (_) {}
+  window.syncScriptCadenceButtons();
+};
+
 function renderScoutDrawingSvg(card, titleOverride = "") {
+  const cadenceBannerText = getActiveScriptCadenceText();
   let _svgCacheKey = null;
   try {
-    _svgCacheKey = JSON.stringify({ t: titleOverride || "", r: Array.isArray(RAW_DATA) ? RAW_DATA.length : 0, c: card });
+    _svgCacheKey = JSON.stringify({ t: titleOverride || "", cad: cadenceBannerText, r: Array.isArray(RAW_DATA) ? RAW_DATA.length : 0, c: card });
     const hit = _SCOUT_SVG_CACHE.get(_svgCacheKey);
     if (hit) {
       // Refresh LRU order
@@ -9446,6 +9501,7 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
   }
   const SVG_NS = "http://www.w3.org/2000/svg";
   const VIEW_W = 1188, VIEW_H = 840;
+  const CAD_TOP_PAD = cadenceBannerText ? 42 : 0;
   const FIELD_LEFT = 116.34, FIELD_RIGHT = 1071.66, FIELD_W = 955.32;
   const FIELD_TOP = 72.87, FIELD_BOTTOM = 793.95, FIELD_H = 721.08;
   const FIELD_BOX_BOTTOM = 704.20, FIELD_BOX_H = FIELD_BOX_BOTTOM - FIELD_TOP;
@@ -9462,8 +9518,21 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
     return el;
   };
 
-  const svg = elSvg("svg", { viewBox: `0 0 ${VIEW_W} ${VIEW_H}`, xmlns: SVG_NS });
-  elSvg("rect", { x: 0, y: 0, width: VIEW_W, height: VIEW_H, fill: "#ffffff" }, svg);
+  const svg = elSvg("svg", { viewBox: `0 ${-CAD_TOP_PAD} ${VIEW_W} ${VIEW_H + CAD_TOP_PAD}`, xmlns: SVG_NS });
+  elSvg("rect", { x: 0, y: -CAD_TOP_PAD, width: VIEW_W, height: VIEW_H + CAD_TOP_PAD, fill: "#ffffff" }, svg);
+  if (cadenceBannerText) {
+    const cadEl = elSvg("text", {
+      x: VIEW_W / 2,
+      y: -11,
+      fill: "#B91C1C",
+      "font-size": 24,
+      "font-weight": 900,
+      "font-family": 'Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif',
+      "text-anchor": "middle",
+      "dominant-baseline": "alphabetic"
+    }, svg);
+    cadEl.textContent = cadenceBannerText;
+  }
 
   // 1. Field background (Normal / Red Zone)
   const fieldLayer = elSvg("g", {}, svg);
@@ -10145,8 +10214,13 @@ function renderScoutDrawingSvg(card, titleOverride = "") {
 
 async function renderDrawingCardToPngBytes(card, titleOverride = "") {
   const svg = renderScoutDrawingSvg(card, titleOverride);
-  svg.setAttribute("width", "2376");
-  svg.setAttribute("height", "1680");
+  const vb = String(svg.getAttribute("viewBox") || "0 0 1188 840").trim().split(/\s+/).map(Number);
+  const vbW = vb[2] || 1188;
+  const vbH = vb[3] || 840;
+  const outW = 2376;
+  const outH = Math.round(outW * (vbH / vbW));
+  svg.setAttribute("width", String(outW));
+  svg.setAttribute("height", String(outH));
   const svgStr = new XMLSerializer().serializeToString(svg);
   const blob = new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" });
   const url = URL.createObjectURL(blob);
@@ -10158,8 +10232,8 @@ async function renderDrawingCardToPngBytes(card, titleOverride = "") {
       i.src = url;
     });
     const canvas = document.createElement("canvas");
-    canvas.width = 2376;
-    canvas.height = 1680;
+    canvas.width = outW;
+    canvas.height = outH;
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);

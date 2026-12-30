@@ -786,6 +786,7 @@
     }
     if (det) det.textContent = `OFFメンバー: ${offCnt}名 ／ 4th Down: ${fourthCnt}名 ／ Cadence: ${cadCnt}ページ${tsLabel}`;
     panel.style.display = "block";
+    if (typeof window.syncScriptCadenceButtons === "function") window.syncScriptCadenceButtons();
   }
 
   async function saveExtraToCloud(extraObj) {
@@ -1249,6 +1250,386 @@
     renderTargetGamesBar();
     renderSavedReportsBar();
   }
+
+  /* ==================== 6. MEMBER LIST & CADENCE ON-SITE EDITOR ==================== */
+  window.getRegisteredCadenceTitle = function () {
+    const ex = MASTER_STATE.extra;
+    if (!ex) return "";
+    if (Array.isArray(ex.cadencePages) && ex.cadencePages.length) {
+      for (const pg of ex.cadencePages) {
+        const h = String((pg && pg.headline) || "").replace(/\{(?:blue|red|orange):([\s\S]*?)\}/g, "$1").trim();
+        if (h) return h;
+      }
+    }
+    if (ex.cadence && ex.cadence.headline) {
+      return String(ex.cadence.headline).replace(/\{(?:blue|red|orange):([\s\S]*?)\}/g, "$1").trim();
+    }
+    return "";
+  };
+
+  function compressImageFileToDataUrl(file, maxW = 960, quality = 0.78) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("画像読込に失敗しました"));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("画像デコードに失敗しました"));
+        img.onload = () => {
+          const sc = img.width > maxW ? (maxW / img.width) : 1;
+          const cw = Math.max(1, Math.round(img.width * sc));
+          const ch = Math.max(1, Math.round(img.height * sc));
+          const canvas = document.createElement("canvas");
+          canvas.width = cw;
+          canvas.height = ch;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.drawImage(img, 0, 0, cw, ch);
+          resolve(canvas.toDataURL("image/jpeg", quality));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  window.openExtraEditorModal = function (initialTab = "member") {
+    const existing = document.getElementById("extraEditorOverlay");
+    if (existing) existing.remove();
+
+    const cur = MASTER_STATE.extra ? JSON.parse(JSON.stringify(MASTER_STATE.extra)) : {};
+    const wsName = getWorkspaceName();
+    const ml = cur.memberList || {};
+    const draft = {
+      teamName: String(cur.teamName || (wsName && wsName !== "今週の対戦相手" ? wsName : "")).trim(),
+      numColor: String(ml.numColor || "#0432FF"),
+      offRows: [0, 1, 2].map(gi => Array.isArray(ml.offRows && ml.offRows[gi]) ? ml.offRows[gi].map(m => ({
+        pos: m.pos || "", num: m.num || "", name: m.name || "", note: m.note || "", meta: m.meta || "", alert: !!m.alert
+      })) : []),
+      fgMembers: Array.isArray(ml.fgMembers) ? ml.fgMembers.map(m => ({
+        pos: m.pos || "", num: m.num || "", name: m.name || "", note: m.note || "", meta: m.meta || "", alert: !!m.alert
+      })) : [],
+      pcMembers: Array.isArray(ml.pcMembers) ? ml.pcMembers.map(m => ({
+        pos: m.pos || "", num: m.num || "", name: m.name || "", note: m.note || "", meta: m.meta || "", alert: !!m.alert
+      })) : [],
+      cadencePages: (Array.isArray(cur.cadencePages) && cur.cadencePages.length)
+        ? cur.cadencePages.map(p => ({
+            pageTitle: p.pageTitle || "Cadence",
+            headline: p.headline || "",
+            items: Array.isArray(p.items) ? p.items.map(it => ({ heading: it.heading || "", body: it.body || "" })) : [],
+            image: p.image || ""
+          }))
+        : (cur.cadence && (cur.cadence.headline || (Array.isArray(cur.cadence.items) && cur.cadence.items.length) || cur.cadence.image)
+            ? [{
+                pageTitle: cur.cadence.pageTitle || "Cadence",
+                headline: cur.cadence.headline || "",
+                items: Array.isArray(cur.cadence.items) ? cur.cadence.items.map(it => ({ heading: it.heading || "", body: it.body || "" })) : [],
+                image: cur.cadence.image || ""
+              }]
+            : [{ pageTitle: "Cadence", headline: "", items: [{ heading: "■通常", body: "" }], image: "" }])
+    };
+
+    let activeTab = initialTab === "cadence" ? "cadence" : "member";
+
+    const ov = document.createElement("div");
+    ov.id = "extraEditorOverlay";
+    ov.style.cssText = "position:fixed;inset:0;z-index:10060;background:rgba(15,23,42,0.62);display:flex;align-items:center;justify-content:center;padding:14px;backdrop-filter:blur(2px);";
+    ov.innerHTML = `
+      <div style="background:#fff;border-radius:16px;width:min(920px,96vw);max-height:90vh;display:flex;flex-direction:column;box-shadow:0 24px 64px rgba(15,23,42,0.32);color:#0F172A;overflow:hidden;" onclick="event.stopPropagation();">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px;border-bottom:1px solid #E2E8F0;background:#F8FAFC;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <h3 style="margin:0;font-size:16px;font-weight:800;">✏️ Member List / Cadence 作成・編集</h3>
+            <div style="display:inline-flex;gap:4px;background:#E2E8F0;padding:3px;border-radius:8px;">
+              <button type="button" id="exEdTabMember" style="border:none;border-radius:6px;padding:5px 12px;font-size:12px;font-weight:800;cursor:pointer;">👥 Member List</button>
+              <button type="button" id="exEdTabCadence" style="border:none;border-radius:6px;padding:5px 12px;font-size:12px;font-weight:800;cursor:pointer;">📣 Cadence</button>
+            </div>
+          </div>
+          <button type="button" id="exEdCloseBtn" style="border:none;background:#E2E8F0;border-radius:8px;width:30px;height:30px;cursor:pointer;font-weight:800;">✕</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 18px;border-bottom:1px solid #E2E8F0;background:#FFFFFF;font-size:12px;">
+          <label style="display:inline-flex;align-items:center;gap:6px;font-weight:700;color:#334155;">チーム名:
+            <input type="text" id="exEdTeamName" value="${esc(draft.teamName)}" placeholder="例: 早稲田" style="width:140px;padding:4px 8px;border:1px solid #CBD5E1;border-radius:6px;font-size:12.5px;font-weight:700;">
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-weight:700;color:#334155;">背番号カラー:
+            <input type="color" id="exEdNumColor" value="${esc(draft.numColor)}" style="width:32px;height:26px;border:1px solid #CBD5E1;border-radius:6px;padding:1px;cursor:pointer;">
+          </label>
+          <div style="display:inline-flex;gap:4px;align-items:center;">
+            ${["#0432FF", "#AD181F", "#0F172A", "#059669", "#EA580C", "#7C3AED"].map(c =>
+              `<button type="button" class="ex-color-chip" data-col="${c}" style="width:20px;height:20px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #cbd5e1;background:${c};cursor:pointer;"></button>`
+            ).join("")}
+          </div>
+        </div>
+        <div id="exEdBody" style="flex:1;overflow-y:auto;padding:16px 18px;background:#F8FAFC;"></div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 18px;border-top:1px solid #E2E8F0;background:#FFFFFF;flex-wrap:wrap;">
+          <span style="font-size:11.5px;color:#64748B;">保存するとレポート・スマホ配信・スクリプトのCadence表示に即反映されます</span>
+          <div style="display:flex;gap:8px;">
+            <button type="button" id="exEdCancelBtn" class="sc-btn-ghost" style="padding:7px 14px;">キャンセル</button>
+            <button type="button" id="exEdSaveBtn" class="sc-btn-primary" style="padding:7px 18px;background:#2563EB;">💾 保存して反映</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(ov);
+    const close = () => ov.remove();
+    ov.onclick = close;
+    ov.querySelector("#exEdCloseBtn").onclick = close;
+    ov.querySelector("#exEdCancelBtn").onclick = close;
+
+    const teamInp = ov.querySelector("#exEdTeamName");
+    const colorInp = ov.querySelector("#exEdNumColor");
+    teamInp.oninput = () => { draft.teamName = teamInp.value.trim(); };
+    colorInp.oninput = () => { draft.numColor = colorInp.value; };
+    ov.querySelectorAll(".ex-color-chip").forEach(btn => {
+      btn.onclick = () => {
+        draft.numColor = btn.dataset.col;
+        colorInp.value = btn.dataset.col;
+      };
+    });
+
+    const bodyEl = ov.querySelector("#exEdBody");
+    const tabMemBtn = ov.querySelector("#exEdTabMember");
+    const tabCadBtn = ov.querySelector("#exEdTabCadence");
+
+    function syncTabButtons() {
+      tabMemBtn.style.background = activeTab === "member" ? "#FFFFFF" : "transparent";
+      tabMemBtn.style.color = activeTab === "member" ? "#1D4ED8" : "#475569";
+      tabCadBtn.style.background = activeTab === "cadence" ? "#FFFFFF" : "transparent";
+      tabCadBtn.style.color = activeTab === "cadence" ? "#1D4ED8" : "#475569";
+    }
+
+    function renderMemberRowHtml(listKey, idx, m) {
+      return `
+        <div class="ex-m-row" data-list="${listKey}" data-idx="${idx}" style="display:grid;grid-template-columns:68px 58px 135px 1fr 56px 28px;gap:6px;align-items:center;margin-bottom:6px;">
+          <input type="text" data-field="pos" value="${esc(m.pos)}" placeholder="Pos" style="padding:5px 7px;border:1px solid #CBD5E1;border-radius:6px;font-size:12px;font-weight:700;">
+          <input type="text" data-field="num" value="${esc(m.num)}" placeholder="#" style="padding:5px 7px;border:1px solid #CBD5E1;border-radius:6px;font-size:12px;font-weight:800;text-align:center;">
+          <input type="text" data-field="name" value="${esc(m.name)}" placeholder="選手名" style="padding:5px 7px;border:1px solid #CBD5E1;border-radius:6px;font-size:12px;font-weight:700;">
+          <input type="text" data-field="meta" value="${esc(m.meta)}" placeholder="身長/体重・特徴メモ (例: 180cm/85kg)" style="padding:5px 7px;border:1px solid #CBD5E1;border-radius:6px;font-size:12px;">
+          <label style="display:inline-flex;align-items:center;gap:3px;font-size:11px;color:#B91C1C;font-weight:700;cursor:pointer;white-space:nowrap;">
+            <input type="checkbox" data-field="alert" ${m.alert ? "checked" : ""}>注目
+          </label>
+          <button type="button" class="ex-m-del" data-list="${listKey}" data-idx="${idx}" style="border:none;background:#FEE2E2;color:#DC2626;border-radius:6px;height:26px;cursor:pointer;font-weight:800;">✕</button>
+        </div>
+      `;
+    }
+
+    function getMemberListRef(listKey) {
+      if (listKey === "off0") return draft.offRows[0];
+      if (listKey === "off1") return draft.offRows[1];
+      if (listKey === "off2") return draft.offRows[2];
+      if (listKey === "fg") return draft.fgMembers;
+      if (listKey === "pc") return draft.pcMembers;
+      return null;
+    }
+
+    function renderEditorBody() {
+      syncTabButtons();
+      if (activeTab === "member") {
+        const sections = [
+          { key: "off0", title: "OFF Member — OL (LT / LG / C / RG / RT)", list: draft.offRows[0] },
+          { key: "off1", title: "OFF Member — QB / RB / TE", list: draft.offRows[1] },
+          { key: "off2", title: "OFF Member — WR (X / Z / H)", list: draft.offRows[2] },
+          { key: "fg",   title: "4th Down — FG Member (K / SN / HOL)", list: draft.fgMembers },
+          { key: "pc",   title: "4th Down — PC / Punt Member (P / LS / PP)", list: draft.pcMembers }
+        ];
+        bodyEl.innerHTML = sections.map(sec => `
+          <div style="background:#fff;border:1px solid #E2E8F0;border-radius:12px;padding:12px 14px;margin-bottom:12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+              <div style="font-size:13px;font-weight:800;color:#0F172A;">${esc(sec.title)} <span style="font-size:11.5px;color:#64748B;font-weight:600;">(${sec.list.length}名)</span></div>
+              <button type="button" class="ex-m-add" data-list="${sec.key}" style="border:1px solid #BFDBFE;background:#EFF6FF;color:#1D4ED8;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;">＋ 選手追加</button>
+            </div>
+            ${sec.list.length
+              ? sec.list.map((m, i) => renderMemberRowHtml(sec.key, i, m)).join("")
+              : '<div style="font-size:12px;color:#94A3B8;padding:4px 0;">未登録（「＋ 選手追加」で登録できます）</div>'}
+          </div>
+        `).join("");
+
+        bodyEl.querySelectorAll(".ex-m-row input").forEach(inp => {
+          const row = inp.closest(".ex-m-row");
+          const list = getMemberListRef(row.dataset.list);
+          const idx = Number(row.dataset.idx);
+          const field = inp.dataset.field;
+          const handler = () => {
+            if (!list || !list[idx]) return;
+            list[idx][field] = inp.type === "checkbox" ? inp.checked : inp.value;
+          };
+          inp.oninput = handler;
+          inp.onchange = handler;
+        });
+        bodyEl.querySelectorAll(".ex-m-add").forEach(btn => {
+          btn.onclick = () => {
+            const list = getMemberListRef(btn.dataset.list);
+            if (!list) return;
+            list.push({ pos: "", num: "", name: "", note: "", meta: "", alert: false });
+            renderEditorBody();
+          };
+        });
+        bodyEl.querySelectorAll(".ex-m-del").forEach(btn => {
+          btn.onclick = () => {
+            const list = getMemberListRef(btn.dataset.list);
+            if (!list) return;
+            list.splice(Number(btn.dataset.idx), 1);
+            renderEditorBody();
+          };
+        });
+      } else {
+        bodyEl.innerHTML = `
+          <div style="font-size:12px;color:#1E40AF;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:9px 12px;margin-bottom:12px;line-height:1.55;">
+            <b>📣 スクリプト連動：</b>ここで登録した <b>タイトル</b>（例: <code>Cadence : Crap Hut</code>）が、3. Walkthrough・4. 練習用の「📣 Cadence表示」ボタン1つで絵の上・中央に表示されます。<br>
+            本文では <code>{blue:Hut}</code> / <code>{red:1回}</code> のように色付けも可能です。
+          </div>
+          ${draft.cadencePages.map((pg, pi) => `
+            <div class="ex-cad-card" data-pidx="${pi}" style="background:#fff;border:1px solid #E2E8F0;border-radius:12px;padding:14px;margin-bottom:12px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+                <span style="font-size:13px;font-weight:800;color:#0F172A;">Cadence ページ ${pi + 1}</span>
+                ${draft.cadencePages.length > 1 ? `<button type="button" class="ex-cad-del-page" data-pidx="${pi}" style="border:none;background:#FEE2E2;color:#DC2626;border-radius:6px;padding:3px 9px;font-size:11.5px;font-weight:700;cursor:pointer;">このページを削除</button>` : ""}
+              </div>
+              <div style="margin-bottom:10px;">
+                <label style="display:block;font-size:11.5px;font-weight:800;color:#334155;margin-bottom:4px;">タイトル（スクリプトの絵の上・中央に表示されます）</label>
+                <input type="text" class="ex-cad-headline" data-pidx="${pi}" value="${esc(pg.headline)}" placeholder="例: Cadence : Crap Hut" style="width:100%;padding:7px 10px;border:1px solid #CBD5E1;border-radius:8px;font-size:13.5px;font-weight:800;">
+              </div>
+              <div style="margin-bottom:10px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+                  <span style="font-size:11.5px;font-weight:800;color:#334155;">詳細項目</span>
+                  <button type="button" class="ex-cad-add-item" data-pidx="${pi}" style="border:1px solid #BFDBFE;background:#EFF6FF;color:#1D4ED8;border-radius:6px;padding:3px 9px;font-size:11px;font-weight:800;cursor:pointer;">＋ 項目追加</button>
+                </div>
+                ${(pg.items || []).map((it, ii) => `
+                  <div style="display:grid;grid-template-columns:150px 1fr 28px;gap:6px;align-items:start;margin-bottom:6px;">
+                    <input type="text" class="ex-cad-item-h" data-pidx="${pi}" data-iidx="${ii}" value="${esc(it.heading)}" placeholder="例: ■通常" style="padding:5px 7px;border:1px solid #CBD5E1;border-radius:6px;font-size:12px;font-weight:700;">
+                    <textarea class="ex-cad-item-b" data-pidx="${pi}" data-iidx="${ii}" rows="2" placeholder="例: クラップ後「{blue:Hut}」でスナップ。" style="padding:5px 7px;border:1px solid #CBD5E1;border-radius:6px;font-size:12px;font-family:inherit;resize:vertical;">${esc(it.body)}</textarea>
+                    <button type="button" class="ex-cad-del-item" data-pidx="${pi}" data-iidx="${ii}" style="border:none;background:#FEE2E2;color:#DC2626;border-radius:6px;height:28px;cursor:pointer;font-weight:800;">✕</button>
+                  </div>
+                `).join("")}
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:6px;border-top:1px dashed #E2E8F0;">
+                <label style="border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;border-radius:6px;padding:4px 10px;font-size:11.5px;font-weight:700;cursor:pointer;">
+                  🖼️ 参考画像を添付（任意）
+                  <input type="file" class="ex-cad-img-inp" data-pidx="${pi}" accept="image/*" style="display:none;">
+                </label>
+                ${pg.image ? `<img src="${pg.image}" style="height:44px;border-radius:6px;border:1px solid #CBD5E1;"><button type="button" class="ex-cad-del-img" data-pidx="${pi}" style="border:none;background:#FEE2E2;color:#DC2626;border-radius:6px;padding:3px 8px;font-size:11px;font-weight:700;cursor:pointer;">画像削除</button>` : '<span style="font-size:11px;color:#94A3B8;">画像なし</span>'}
+              </div>
+            </div>
+          `).join("")}
+          <button type="button" id="exCadAddPageBtn" style="border:1px dashed #93C5FD;background:#EFF6FF;color:#1D4ED8;border-radius:10px;padding:8px 14px;font-size:12px;font-weight:800;cursor:pointer;width:100%;">＋ Cadence ページを追加</button>
+        `;
+
+        bodyEl.querySelectorAll(".ex-cad-headline").forEach(inp => {
+          inp.oninput = () => { draft.cadencePages[Number(inp.dataset.pidx)].headline = inp.value; };
+        });
+        bodyEl.querySelectorAll(".ex-cad-item-h").forEach(inp => {
+          inp.oninput = () => { draft.cadencePages[Number(inp.dataset.pidx)].items[Number(inp.dataset.iidx)].heading = inp.value; };
+        });
+        bodyEl.querySelectorAll(".ex-cad-item-b").forEach(inp => {
+          inp.oninput = () => { draft.cadencePages[Number(inp.dataset.pidx)].items[Number(inp.dataset.iidx)].body = inp.value; };
+        });
+        bodyEl.querySelectorAll(".ex-cad-add-item").forEach(btn => {
+          btn.onclick = () => {
+            draft.cadencePages[Number(btn.dataset.pidx)].items.push({ heading: "", body: "" });
+            renderEditorBody();
+          };
+        });
+        bodyEl.querySelectorAll(".ex-cad-del-item").forEach(btn => {
+          btn.onclick = () => {
+            draft.cadencePages[Number(btn.dataset.pidx)].items.splice(Number(btn.dataset.iidx), 1);
+            renderEditorBody();
+          };
+        });
+        bodyEl.querySelectorAll(".ex-cad-del-page").forEach(btn => {
+          btn.onclick = () => {
+            draft.cadencePages.splice(Number(btn.dataset.pidx), 1);
+            renderEditorBody();
+          };
+        });
+        bodyEl.querySelectorAll(".ex-cad-img-inp").forEach(inp => {
+          inp.onchange = async () => {
+            const file = inp.files && inp.files[0];
+            if (!file) return;
+            try {
+              const dataUrl = await compressImageFileToDataUrl(file);
+              draft.cadencePages[Number(inp.dataset.pidx)].image = dataUrl;
+              renderEditorBody();
+            } catch (err) {
+              alert("画像の読み込みに失敗しました: " + (err.message || err));
+            }
+          };
+        });
+        bodyEl.querySelectorAll(".ex-cad-del-img").forEach(btn => {
+          btn.onclick = () => {
+            draft.cadencePages[Number(btn.dataset.pidx)].image = "";
+            renderEditorBody();
+          };
+        });
+        const addPgBtn = bodyEl.querySelector("#exCadAddPageBtn");
+        if (addPgBtn) {
+          addPgBtn.onclick = () => {
+            draft.cadencePages.push({ pageTitle: "Cadence", headline: "", items: [{ heading: "■通常", body: "" }], image: "" });
+            renderEditorBody();
+          };
+        }
+      }
+    }
+
+    tabMemBtn.onclick = () => { activeTab = "member"; renderEditorBody(); };
+    tabCadBtn.onclick = () => { activeTab = "cadence"; renderEditorBody(); };
+    renderEditorBody();
+
+    ov.querySelector("#exEdSaveBtn").onclick = async () => {
+      const saveBtn = ov.querySelector("#exEdSaveBtn");
+      saveBtn.disabled = true;
+      saveBtn.textContent = "⏳ 保存中...";
+      try {
+        const cleanMember = m => ({
+          pos: String(m.pos || "").trim(),
+          num: String(m.num || "").trim(),
+          name: String(m.name || "").trim(),
+          note: String(m.note || "").trim(),
+          meta: String(m.meta || "").trim(),
+          alert: !!m.alert
+        });
+        const hasMemberContent = m => !!(m.pos || m.num || m.name || m.meta);
+        const cleanPages = draft.cadencePages.map(p => ({
+          pageTitle: "Cadence",
+          headline: String(p.headline || "").trim(),
+          items: (p.items || []).map(it => ({ heading: String(it.heading || "").trim(), body: String(it.body || "").trim() }))
+            .filter(it => it.heading || it.body),
+          image: p.image || ""
+        })).filter(p => p.headline || p.items.length || p.image);
+
+        const nextExtra = Object.assign({}, cur, {
+          teamName: draft.teamName,
+          memberList: {
+            numColor: draft.numColor || "#0432FF",
+            offTitle: "OFF Member List",
+            offRows: draft.offRows.map(grp => grp.map(cleanMember).filter(hasMemberContent)),
+            fourthTitle: "4th Down Member List",
+            fgTitle: "FG Member",
+            fgMembers: draft.fgMembers.map(cleanMember).filter(hasMemberContent),
+            pcTitle: "PC Member",
+            pcMembers: draft.pcMembers.map(cleanMember).filter(hasMemberContent)
+          },
+          cadencePages: cleanPages,
+          cadence: cleanPages[0] || { pageTitle: "Cadence", headline: "", items: [], image: "" }
+        });
+
+        MASTER_STATE.extra = nextExtra;
+        invalidateBridgeCache();
+        if (window.TBScoutingExtra && window.TBScoutingExtra.saveExtraData) {
+          window.TBScoutingExtra.saveExtraData(nextExtra);
+        }
+        await saveExtraToCloud(nextExtra);
+        updateExtraPdfStatusUI();
+        if (MASTER_STATE.activeTab === "member" || MASTER_STATE.activeTab === "cadence") {
+          renderEmbeddedTab(MASTER_STATE.activeTab, true);
+        }
+        if (typeof window.syncScriptCadenceButtons === "function") window.syncScriptCadenceButtons();
+        close();
+      } catch (err) {
+        console.error("Extra editor save error:", err);
+        alert("保存に失敗しました: " + (err.message || err));
+        saveBtn.disabled = false;
+        saveBtn.textContent = "💾 保存して反映";
+      }
+    };
+  };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", bindMasterEvents);
