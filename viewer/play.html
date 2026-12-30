@@ -50,6 +50,31 @@ body {
     top: 52px;
     z-index: 100;
 }
+.filter-card.collapsed {
+    padding: 0.5rem 0.85rem;
+}
+.filter-card.collapsed .filter-grid {
+    display: none;
+}
+.filter-card.collapsed .filter-meta {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+}
+.filter-toggle-btn {
+    padding: 5px 11px;
+    border-radius: 8px;
+    border: 1px solid #bfdbfe;
+    background: #eff6ff;
+    color: #1d4ed8;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.filter-toggle-btn:active {
+    background: #dbeafe;
+}
 .filter-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
@@ -596,7 +621,10 @@ body {
             </div>
             <div class="filter-meta">
                 <span class="count-badge" id="count-badge">表示中: <b>0</b> / 0 プレー</span>
-                <button type="button" class="reset-btn" id="reset-filter-btn">✕ 解除</button>
+                <div style="display:inline-flex;align-items:center;gap:6px;">
+                    <button type="button" class="filter-toggle-btn" id="toggle-filter-btn">🔍 絞り込み ▲</button>
+                    <button type="button" class="reset-btn" id="reset-filter-btn">✕ 解除</button>
+                </div>
             </div>
         </div>
 
@@ -1404,8 +1432,27 @@ body {
     initData();
 })();
     </script>
-    <script src="menu.js?v=20261230"></script>
-    <script src="secure-data.js?v=20261230"></script>
-    <script src="shared-data.js"></script>
+    <script>
+    (function () {
+        const card = document.querySelector('.filter-card');
+        const btn = document.getElementById('toggle-filter-btn');
+        if (!card || !btn) return;
+        const sync = () => {
+            const isCol = card.classList.contains('collapsed');
+            btn.textContent = isCol ? '🔍 絞り込み ▼' : '🔍 絞り込み ▲';
+        };
+        if (window.innerWidth <= 768) {
+            card.classList.add('collapsed');
+        }
+        sync();
+        btn.addEventListener('click', () => {
+            card.classList.toggle('collapsed');
+            sync();
+        });
+    })();
+    </script>
+    <script src="menu.js?v=20261230c"></script>
+    <script src="secure-data.js?v=20261230c"></script>
+    <script src="shared-data.js?v=20261230c"></script>
 </body>
 </html>

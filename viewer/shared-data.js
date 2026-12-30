@@ -314,10 +314,6 @@
                 applyDdSettings(payload.ddSettings);
                 feed({ files: payload.files });
             }
-            if (payload && payload.exportedAt) {
-                const d = new Date(payload.exportedAt);
-                renderBanner(`最終更新：${d.toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`);
-            }
         } catch (e) {
             console.error('data.json を読み込めませんでした:', e);
             renderBanner('データを読み込めませんでした。' + (/https/.test(e.message) ? e.message : 'まだデータが公開されていないか、通信に失敗しました。'));
